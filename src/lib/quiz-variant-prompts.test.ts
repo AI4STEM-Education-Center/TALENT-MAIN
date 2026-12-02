@@ -88,6 +88,13 @@ describe("alternative item prompts", () => {
       "Wrong Answer Coach Held-Out Validation Question",
     );
     expect(coachHeldOut).toContain("independent near-transfer validation");
+    expect(coachCheck3).toContain("do not refuse");
+    expect(coachCheck3).toContain(
+      "standard introductory STEM textbook conventions and idealizations",
+    );
+    expect(coachCheck3).toContain(
+      "Do NOT refuse because source distractors lack explicit error models",
+    );
     for (const prompt of [numbers, context, coachCheck3, coachHeldOut]) {
       for (const rule of [
         "Knowledge Component",

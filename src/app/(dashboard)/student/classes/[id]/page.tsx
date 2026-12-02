@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ContactTeacherDialog } from "./contact-teacher-dialog";
 import { GRADED_ATTEMPTS } from "@/lib/alternative-retake";
+import { formatDate } from "@/lib/format-date";
 
 export default async function StudentClassPage({
   params,
@@ -253,20 +254,12 @@ export default async function StudentClassPage({
                               <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                                 {notOpenYet && opensAt && (
                                   <span>
-                                    Opens{" "}
-                                    {opensAt.toLocaleDateString(
-                                      undefined,
-                                      dateFmt,
-                                    )}
+                                    Opens {formatDate(opensAt, dateFmt)}
                                   </span>
                                 )}
                                 {closed && closesAt && (
                                   <span>
-                                    Closed{" "}
-                                    {closesAt.toLocaleDateString(
-                                      undefined,
-                                      dateFmt,
-                                    )}
+                                    Closed {formatDate(closesAt, dateFmt)}
                                   </span>
                                 )}
                                 {maxAttempts != null && maxAttempts > 0 && (

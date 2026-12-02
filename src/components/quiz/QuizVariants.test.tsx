@@ -602,3 +602,34 @@ it("shows saved version questions, answers and verification after a newer round 
   expect(inspect?.textContent).toContain("Worked answer");
   expect(inspect?.textContent).toContain("Independently verified");
 });
+
+it("humanizes source question IDs on failed drafts and lets teachers retry with guidance", async () => {
+  const cuid = "cmwp9s3zk006h01nvfknp84nv";
+  versions = [
+    {
+      ...version("COACH_CHECK3", 1, {
+        id: "coach-failed",
+        name: "Version · Coach 2nd Q (Check 3)",
+        status: "FAILED",
+        coachRole: "COACH_CHECK3",
+        questions: [],
+        error: `Source question cannot be varied safely: Teacher review needed for source question ${cuid}: ambiguous wave direction.`,
+      }),
+    },
+  ];
+  await render([{ ...source, id: cuid }]);
+  const coachRow = row("Wrong Answer Coach — 2nd Q (Check 3)");
+  expect(coachRow.textContent).toContain("Question 1");
+  expect(coachRow.textContent).not.toContain(cuid);
+  await click("Retry with guidance", coachRow);
+  const textarea = coachRow.querySelector("textarea")!;
+  await type(textarea, "Assume the vessel is stationary.");
+  await click("Send guidance & regenerate", coachRow);
+  expect(sent("PATCH")).toEqual([
+    {
+      versionId: "coach-failed",
+      action: "revise",
+      feedback: "Assume the vessel is stationary.",
+    },
+  ]);
+});
