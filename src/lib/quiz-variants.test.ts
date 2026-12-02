@@ -3,6 +3,7 @@ import {
   checkConceptualNumberMisuse,
   checkContextRewriteDistinctness,
   checkWorkedSolutionConsistency,
+  humanizeSourceQuestionIds,
   isConceptualQuestion,
   variantGenerationSchema,
   validateVariant,
@@ -249,6 +250,19 @@ describe("generation quality checks", () => {
     );
     expect(() => validateVariant({ questions: [] }, sources)).toThrow(
       /refused/,
+    );
+  });
+
+  it("replaces raw internal source question IDs with 1-based Question labels", () => {
+    const msg =
+      "Source question cannot be varied safely: Teacher review needed for source question cmwp9s3zk006h01nvfknp84nv: wave velocity is ambiguous.";
+    expect(
+      humanizeSourceQuestionIds(msg, [
+        { id: "q-first" },
+        { id: "cmwp9s3zk006h01nvfknp84nv" },
+      ]),
+    ).toBe(
+      "Source question cannot be varied safely: Teacher review needed for Question 2: wave velocity is ambiguous.",
     );
   });
 });

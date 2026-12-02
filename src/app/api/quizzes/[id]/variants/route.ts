@@ -11,8 +11,10 @@ import {
   variantMixSchema,
   variantQuestionSchema,
   verificationSchema,
+  type Objective,
   type QuestionRevision,
   type VariantQuestion,
+  type VerificationReview,
 } from "@/lib/quiz-variants";
 import { createStandaloneQuiz } from "@/lib/quiz-variant-standalone";
 import { appOrigin } from "@/lib/app-url";
@@ -651,13 +653,110 @@ type VersionRow = NonNullable<
   Awaited<ReturnType<typeof prisma.quizPracticeVersion.findFirst>>
 >;
 
+/**
+ * When retrying or revising a FAILED non-teacher-edited draft, refresh its
+ * `sourceSnapshot` from the live quiz if the teacher edited any question
+ * wording/keys in-place (same question IDs covered by existing objectives).
+ */
+function refreshedSnapshotFor(
+  quiz: ManagedVariantQuiz,
+  old: VersionRow,
+): string {
+  if (old.status !== "FAILED" || old.teacherEdited || variantSupportError(quiz))
+    return old.sourceSnapshot;
+  const objectives = parseJson<Objective[]>(old.objectives, []);
+  if (objectives.length !== quiz.questions.length) return old.sourceSnapshot;
+  const objectiveById = new Map(
+    objectives.map((o) => [o.sourceQuestionId, o.objective]),
+  );
+  if (quiz.questions.some((q) => !objectiveById.has(q.id)))
+    return old.sourceSnapshot;
+  const fresh = quiz.questions.map((q) =>
+    sourceFromQuestion(q, objectiveById.get(q.id)!),
+  );
+  return sourcesHaveValidKeys(fresh)
+    ? JSON.stringify(fresh)
+    : old.sourceSnapshot;
+}
+
+function sameSourceItem(a: VariantQuestion, b: VariantQuestion): boolean {
+  return (
+    a.id === b.id &&
+    a.text.trim() === b.text.trim() &&
+    a.answerMode === b.answerMode &&
+    (a.answerUnit ?? null) === (b.answerUnit ?? null) &&
+    (a.answerNumeric ?? null) === (b.answerNumeric ?? null) &&
+    (a.answerTolerance ?? null) === (b.answerTolerance ?? null) &&
+    a.options.length === b.options.length &&
+    a.options.every(
+      (o, i) =>
+        o.id === b.options[i]?.id &&
+        o.text.trim() === b.options[i]?.text.trim() &&
+        o.isCorrect === b.options[i]?.isCorrect,
+    )
+  );
+}
+
+/** Keep verified partial siblings on retry when their source item didn't change. */
+function preservedRetryState(old: VersionRow, nextSnapshot: string) {
+  if (old.teacherEdited) {
+    return { validation: null, completedCount: 0, coachLabeledAt: null };
+  }
+  const oldSources = new Map(
+    parseJson<VariantQuestion[]>(old.sourceSnapshot, []).map((s) => [s.id, s]),
+  );
+  const nextSources = parseJson<VariantQuestion[]>(nextSnapshot, []);
+  const nextById = new Map(nextSources.map((s) => [s.id, s]));
+  const priorQuestions = parseJson<VariantQuestion[]>(old.questions, []);
+  const priorReviews = parseJson<VerificationReview[] | null>(
+    old.validation,
+    null,
+  );
+  const kept: VariantQuestion[] = [];
+  const keptReviews: VerificationReview[] = [];
+  if (priorQuestions.length > 0 && priorReviews?.length) {
+    for (const q of priorQuestions) {
+      const prevSrc = oldSources.get(q.sourceQuestionId);
+      const nextSrc = nextById.get(q.sourceQuestionId);
+      if (!prevSrc || !nextSrc || !sameSourceItem(prevSrc, nextSrc)) continue;
+      const review = priorReviews.find(
+        (r) => r.sourceQuestionId === q.sourceQuestionId,
+      );
+      if (!review) continue;
+      try {
+        validateVariant({ questions: [q] }, [nextSrc]);
+        validateVerification({ reviews: [review] }, [q]);
+        kept.push(q);
+        keptReviews.push(review);
+      } catch {
+        // Drop any item that no longer validates cleanly.
+      }
+    }
+  }
+  if (kept.length > 0 && kept.length < nextSources.length) {
+    return {
+      questions: JSON.stringify(kept),
+      validation: JSON.stringify(keptReviews),
+      completedCount: kept.length,
+      coachLabeledAt: null,
+    };
+  }
+  return {
+    questions: "[]",
+    validation: null,
+    completedCount: 0,
+    coachLabeledAt: null,
+  };
+}
+
 /** Data for the queued draft that replaces `old` with teacher feedback. */
 function replacementData(
   quiz: ManagedVariantQuiz,
   old: VersionRow,
   revision: { feedback?: string; questionRevisions?: QuestionRevision[] },
 ) {
-  const totalCount = parseJson<unknown[]>(old.sourceSnapshot, []).length;
+  const sourceSnapshot = refreshedSnapshotFor(quiz, old);
+  const totalCount = parseJson<unknown[]>(sourceSnapshot, []).length;
   const hadQuestions = parseJson<unknown[]>(old.questions, []).length > 0;
   return {
     quizId: quiz.id,
@@ -668,7 +767,7 @@ function replacementData(
     purpose: old.purpose,
     slotIndex: old.slotIndex,
     objectives: old.objectives,
-    sourceSnapshot: old.sourceSnapshot,
+    sourceSnapshot,
     requestedById: quiz.actor.userId,
     revisedFromId: old.id,
     feedback: revision.feedback ?? null,
@@ -1248,6 +1347,8 @@ export async function PATCH(req: NextRequest, context: Context) {
         : action === "discard"
           ? "DISCARDED"
           : "QUEUED";
+  const retrySnapshot =
+    action === "retry" ? refreshedSnapshotFor(quiz, version) : null;
   const changed = await prisma.quizPracticeVersion.updateMany({
     where: fence,
     data: {
@@ -1263,13 +1364,13 @@ export async function PATCH(req: NextRequest, context: Context) {
             coachLabeledAt: null,
           }
         : {}),
-      // A fresh retry regenerates from scratch; a teacher edit is re-verified.
-      ...(action === "retry"
+      // Retry refreshes the snapshot if source wording/keys were fixed in-place,
+      // and keeps already-verified partial siblings whose source didn't change.
+      ...(action === "retry" && retrySnapshot
         ? {
-            validation: null,
-            completedCount: 0,
-            coachLabeledAt: null,
-            ...(version.teacherEdited ? {} : { questions: "[]" }),
+            sourceSnapshot: retrySnapshot,
+            totalCount: parseJson<unknown[]>(retrySnapshot, []).length,
+            ...preservedRetryState(version, retrySnapshot),
           }
         : {}),
     },
