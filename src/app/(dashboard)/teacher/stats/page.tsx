@@ -4,9 +4,10 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { BarChart3, BookOpen, Users, ChevronRight } from "lucide-react";
+import { formatDate } from "@/lib/format-date";
 
 const fmtDate = (d: Date) =>
-  new Date(d).toLocaleDateString(undefined, {
+  formatDate(d, {
     month: "short",
     day: "numeric",
     year: "numeric",

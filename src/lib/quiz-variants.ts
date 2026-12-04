@@ -76,6 +76,29 @@ export const objectiveSchema = z
   .max(40);
 export type Objective = z.infer<typeof objectiveSchema>[number];
 
+/** Replace raw internal source question IDs with 1-based "Question N" labels. */
+export function humanizeSourceQuestionIds(
+  message: string,
+  sources: { id: string }[],
+): string {
+  let out = message;
+  const entries = sources
+    .map((s, idx) => ({ id: s.id, label: `Question ${idx + 1}` }))
+    .sort((a, b) => b.id.length - a.id.length);
+  for (const { id, label } of entries) {
+    if (!id || !out.includes(id)) continue;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out
+      .replace(
+        new RegExp(`\\bsource\\s+question\\s+${escaped}\\b`, "gi"),
+        label,
+      )
+      .replace(new RegExp(`\\bquestion\\s+${escaped}\\b`, "gi"), label)
+      .replace(new RegExp(escaped, "g"), label);
+  }
+  return out;
+}
+
 export function validateVariant(
   value: unknown,
   sources: {

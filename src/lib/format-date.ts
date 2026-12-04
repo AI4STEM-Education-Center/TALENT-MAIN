@@ -18,15 +18,23 @@ export const DISPLAY_LOCALE = "en-US";
 export const DISPLAY_TIME_ZONE = "America/New_York";
 
 /** e.g. "3/14/2026" — stable across server and browser. */
-export function formatDate(value: string | number | Date): string {
+export function formatDate(
+  value: string | number | Date,
+  options?: Intl.DateTimeFormatOptions,
+): string {
   return new Date(value).toLocaleDateString(DISPLAY_LOCALE, {
     timeZone: DISPLAY_TIME_ZONE,
+    ...options,
   });
 }
 
-/** e.g. "3/14/2026, 9:05 AM" — stable across server and browser. */
-export function formatDateTime(value: string | number | Date): string {
+/** e.g. "3/14/2026, 9:05:00 AM" — stable across server and browser. */
+export function formatDateTime(
+  value: string | number | Date,
+  options?: Intl.DateTimeFormatOptions,
+): string {
   return new Date(value).toLocaleString(DISPLAY_LOCALE, {
     timeZone: DISPLAY_TIME_ZONE,
+    ...options,
   });
 }

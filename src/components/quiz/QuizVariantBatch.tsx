@@ -7,7 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MathText } from "@/components/ui/math-text";
-import type { VariantQuestion } from "@/lib/quiz-variants";
+import {
+  humanizeSourceQuestionIds,
+  type VariantQuestion,
+} from "@/lib/quiz-variants";
 import {
   MODES,
   isCoachVariation,
@@ -474,9 +477,14 @@ function CandidateHeader({
   questions,
   onEdit,
 }: Shared & { version: Version; stale: boolean; onEdit: () => void }) {
+  const [guiding, setGuiding] = useState(false);
+  const [guidance, setGuidance] = useState("");
   const save = (action: "publish" | "standalone") =>
     void act({ versionId: version.id, action });
   const draftStale = !matchesSource(version, questions);
+  const failedMessage = version.error
+    ? humanizeSourceQuestionIds(version.error, questions)
+    : "Generation failed.";
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -539,7 +547,7 @@ function CandidateHeader({
       {version.status === "FAILED" && (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
-            {version.error ?? "Generation failed."}
+            {failedMessage}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -553,6 +561,24 @@ function CandidateHeader({
             </Button>
             <Button
               size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setGuiding((open) => !open)}
+            >
+              {guiding ? "Hide guidance" : "Retry with guidance"}
+            </Button>
+            {version.questions.length === questions.length && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={onEdit}
+              >
+                Edit
+              </Button>
+            )}
+            <Button
+              size="sm"
               variant="ghost"
               className="text-destructive hover:text-destructive"
               disabled={busy}
@@ -563,6 +589,44 @@ function CandidateHeader({
               Discard
             </Button>
           </div>
+          {guiding && (
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <label
+                htmlFor={`retry-guidance-${version.id}`}
+                className="block text-xs font-medium"
+              >
+                Clarify assumptions or tell the generator how to handle the
+                flagged question
+              </label>
+              <Textarea
+                id={`retry-guidance-${version.id}`}
+                rows={2}
+                maxLength={2000}
+                value={guidance}
+                onChange={(e) => setGuidance(e.target.value)}
+                placeholder="e.g. Assume a stationary observer and generate plausible misconception distractors."
+              />
+              <Button
+                size="sm"
+                disabled={busy || !guidance.trim()}
+                onClick={() =>
+                  void act({
+                    versionId: version.id,
+                    action: "revise",
+                    feedback: guidance.trim(),
+                  }).then((ok) => {
+                    if (ok) {
+                      setGuidance("");
+                      setGuiding(false);
+                    }
+                  })
+                }
+              >
+                <RefreshCw className="size-4" aria-hidden="true" /> Send
+                guidance &amp; regenerate
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {version.status === "PUBLISHED" && (

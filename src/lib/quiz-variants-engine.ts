@@ -23,6 +23,7 @@ import {
   checkConceptualNumberMisuse,
   checkContextRewriteDistinctness,
   checkWorkedSolutionConsistency,
+  humanizeSourceQuestionIds,
   isRewriteVariation,
   objectiveSchema,
   questionRevisionListSchema,
@@ -54,6 +55,27 @@ const HEARTBEAT_MS = 60_000;
 class RejectedCandidate extends Error {}
 /** The model declined to vary a flawed source: needs the teacher, not a retry. */
 class RefusedSource extends Error {}
+
+export { humanizeSourceQuestionIds };
+
+/** True when two snapshots of a source question have the same stem, mode, and choices. */
+function sameSourceQuestion(a: VariantQuestion, b: VariantQuestion): boolean {
+  return (
+    a.id === b.id &&
+    a.text.trim() === b.text.trim() &&
+    a.answerMode === b.answerMode &&
+    (a.answerUnit ?? null) === (b.answerUnit ?? null) &&
+    (a.answerNumeric ?? null) === (b.answerNumeric ?? null) &&
+    (a.answerTolerance ?? null) === (b.answerTolerance ?? null) &&
+    a.options.length === b.options.length &&
+    a.options.every(
+      (o, i) =>
+        o.id === b.options[i]?.id &&
+        o.text.trim() === b.options[i]?.text.trim() &&
+        o.isCorrect === b.options[i]?.isCorrect,
+    )
+  );
+}
 
 function rejectOnError<T>(check: () => T): T {
   try {
@@ -639,7 +661,12 @@ export async function runQuizVariant(versionId: string) {
     const revisedFrom = row.revisedFromId
       ? await prisma.quizPracticeVersion.findUnique({
           where: { id: row.revisedFromId },
-          select: { questions: true, validation: true },
+          select: {
+            questions: true,
+            validation: true,
+            sourceSnapshot: true,
+            error: true,
+          },
         })
       : null;
     let feedback: string | undefined;
@@ -666,8 +693,8 @@ export async function runQuizVariant(versionId: string) {
       const questions = validateVariant({ questions: existing }, sources);
       keep(questions, row.teacherEdited ? null : parseReviews(row.validation));
     } else if (existing.length) {
-      // Pre-seeded subset (verified modal samples): keep only items that pass
-      // quality/duplicate checks against siblings; generate the rest.
+      // Pre-seeded subset (verified modal samples or preserved verified siblings):
+      // keep only items that pass quality/duplicate checks; generate the rest.
       const seeded = new Set(
         existing.map(
           (q) => (q as { sourceQuestionId?: unknown }).sourceQuestionId,
@@ -698,30 +725,77 @@ export async function runQuizVariant(versionId: string) {
       for (const s of sources) if (!latest.has(s.id)) toGenerate.add(s.id);
     } else {
       const prior = parseQuestions(revisedFrom?.questions);
-      let priorQuestions: VariantQuestion[] | null = null;
-      try {
-        if (prior.length)
-          priorQuestions = validateVariant({ questions: prior }, sources);
-      } catch {
-        priorQuestions = null;
+      const priorSourceById = new Map(
+        (parseQuestions(revisedFrom?.sourceSnapshot) as VariantQuestion[])
+          .filter((s) => typeof s?.id === "string")
+          .map((s) => [s.id, s]),
+      );
+      const sourceUnchanged = (id: string) => {
+        const current = sources.find((s) => s.id === id);
+        const prev = priorSourceById.get(id);
+        return Boolean(current && (!prev || sameSourceQuestion(prev, current)));
+      };
+      let priorQuestions: VariantQuestion[] = [];
+      if (prior.length) {
+        const priorIds = new Set(
+          prior.map(
+            (q) => (q as { sourceQuestionId?: unknown }).sourceQuestionId,
+          ),
+        );
+        const matchingSources = sources.filter((s) => priorIds.has(s.id));
+        if (matchingSources.length === prior.length) {
+          try {
+            priorQuestions = validateVariant(
+              { questions: prior },
+              matchingSources,
+            );
+          } catch {
+            priorQuestions = [];
+          }
+        }
       }
       if (questionFeedback?.length) {
         for (const f of questionFeedback)
           if (sources.some((s) => s.id === f.sourceQuestionId))
             reasons.set(f.sourceQuestionId, f.reason);
       }
-      if (questionFeedback?.length && priorQuestions) {
-        // Selective revision: unflagged questions carry over unchanged.
-        const priorReviews = parseReviews(revisedFrom?.validation);
+      const priorReviews = parseReviews(revisedFrom?.validation);
+      if (questionFeedback?.length && priorQuestions.length) {
+        // Selective revision: unflagged questions with unchanged sources carry over.
         for (const q of priorQuestions) {
-          if (reasons.has(q.sourceQuestionId)) {
+          if (
+            reasons.has(q.sourceQuestionId) ||
+            !sourceUnchanged(q.sourceQuestionId)
+          ) {
             toGenerate.add(q.sourceQuestionId);
             replacing.push(q);
           } else keep([q], priorReviews);
         }
+        for (const s of sources) if (!latest.has(s.id)) toGenerate.add(s.id);
+      } else if (
+        priorQuestions.length &&
+        (revisedFrom?.error || priorQuestions.length < sources.length)
+      ) {
+        // Revising a failed/partial draft: preserve already-verified siblings
+        // whose source didn't change, and regenerate only the unresolved items.
+        for (const q of priorQuestions) {
+          if (
+            sourceUnchanged(q.sourceQuestionId) &&
+            confirmedReview(q, priorReviews)
+          ) {
+            keep([q], priorReviews);
+          }
+        }
+        for (const s of sources) if (!accepted.has(s.id)) toGenerate.add(s.id);
+        if (toGenerate.size === 0) {
+          latest.clear();
+          accepted.clear();
+          pendingVerify.clear();
+          for (const s of sources) toGenerate.add(s.id);
+        }
       } else {
         for (const s of sources) toGenerate.add(s.id);
-        if (priorQuestions && reasons.size)
+        if (priorQuestions.length && reasons.size)
           replacing.push(
             ...priorQuestions.filter((q) => reasons.has(q.sourceQuestionId)),
           );
@@ -733,50 +807,31 @@ export async function runQuizVariant(versionId: string) {
     }
 
     const rejections: string[] = [];
+    const refused = new Map<string, string>();
     // Drafts reach the teacher only after passing every check. Rejected
     // questions are regenerated, with the reasons fed back, up to the attempt
-    // cap — verified siblings are kept. Provider/transport errors fail at once
-    // (the request gate already retried them), and teacher-edited drafts are
-    // re-verified, never replaced.
+    // cap — verified siblings are kept. Refusals are isolated per question so
+    // valid siblings are still generated and verified. Provider/transport errors
+    // fail at once (the request gate already retried them), and teacher-edited
+    // drafts are re-verified, never replaced.
     for (let round = 1; ; round++) {
       attempts++;
       const problems: string[] = [];
       if (toGenerate.size) {
         const genSources = sources.filter((s) => toGenerate.has(s.id));
-        const genIds = new Set(genSources.map((s) => s.id));
-        try {
-          const previous = [
-            ...(await previousQuestions(row.quizId, row.id)),
-            ...replacing,
-          ];
-          const generated = await generateCandidates(
-            call,
-            {
-              seed: row.id,
-              variation,
-              sources: genSources,
-              objectives: objectives.filter((o) =>
-                genIds.has(o.sourceQuestionId),
-              ),
-              rejections,
-              feedback,
-              previousDraft,
-              reasons,
-              replacing,
-              partial: genSources.length < sources.length,
-              ...(coachMisconceptionContext.length
-                ? {
-                    coachMisconceptionContext: coachMisconceptionContext.filter(
-                      (c) => genIds.has(c.sourceQuestionId),
-                    ),
-                  }
-                : {}),
-            },
-            previous,
-          );
-          const others = [...sources, ...previous];
+        const previous = [
+          ...(await previousQuestions(row.quizId, row.id)),
+          ...replacing,
+        ];
+        const others = [...sources, ...previous];
+        const acceptGenerated = (
+          generated: VariantQuestion[],
+          batchSources: VariantQuestion[],
+        ) => {
           for (const q of generated) {
-            const source = genSources.find((s) => s.id === q.sourceQuestionId)!;
+            const source = batchSources.find(
+              (s) => s.id === q.sourceQuestionId,
+            )!;
             latest.set(q.sourceQuestionId, q);
             const problem = qualityProblem(q, source, variation, others);
             if (problem) problems.push(problem);
@@ -785,9 +840,105 @@ export async function runQuizVariant(versionId: string) {
               pendingVerify.add(q.sourceQuestionId);
             }
           }
+        };
+        const generateBatch = async (batchSources: VariantQuestion[]) => {
+          const batchIds = new Set(batchSources.map((s) => s.id));
+          const scopedPreviousDraft =
+            previousDraft && batchSources.length < sources.length
+              ? previousDraft.filter((q) => {
+                  const id = (q as { sourceQuestionId?: unknown })
+                    ?.sourceQuestionId;
+                  return typeof id === "string" && batchIds.has(id);
+                })
+              : previousDraft;
+          return generateCandidates(
+            call,
+            {
+              seed: row.id,
+              variation,
+              sources: batchSources,
+              objectives: objectives.filter((o) =>
+                batchIds.has(o.sourceQuestionId),
+              ),
+              rejections,
+              feedback,
+              previousDraft: scopedPreviousDraft,
+              reasons,
+              replacing,
+              partial: batchSources.length < sources.length,
+              ...(coachMisconceptionContext.length
+                ? {
+                    coachMisconceptionContext: coachMisconceptionContext.filter(
+                      (c) => batchIds.has(c.sourceQuestionId),
+                    ),
+                  }
+                : {}),
+            },
+            previous,
+          );
+        };
+        const generateIndividually = async (items: VariantQuestion[]) => {
+          for (const item of items) {
+            try {
+              acceptGenerated(await generateBatch([item]), [item]);
+            } catch (itemError) {
+              if (itemError instanceof RefusedSource) {
+                refused.set(
+                  item.id,
+                  humanizeSourceQuestionIds(itemError.message, sources),
+                );
+                toGenerate.delete(item.id);
+              } else if (itemError instanceof RejectedCandidate) {
+                problems.push(itemError.message);
+              } else {
+                throw itemError;
+              }
+            }
+          }
+        };
+        try {
+          acceptGenerated(await generateBatch(genSources), genSources);
         } catch (error) {
-          if (!(error instanceof RejectedCandidate)) throw error;
-          problems.push(error.message);
+          if (error instanceof RejectedCandidate) {
+            problems.push(error.message);
+          } else if (error instanceof RefusedSource) {
+            if (genSources.length === 1) {
+              refused.set(
+                genSources[0].id,
+                humanizeSourceQuestionIds(error.message, sources),
+              );
+              toGenerate.delete(genSources[0].id);
+            } else {
+              // Isolate which question(s) triggered the refusal so valid
+              // siblings still get generated and verified.
+              const mentioned = genSources.filter((s) =>
+                error.message.includes(s.id),
+              );
+              if (
+                mentioned.length > 0 &&
+                mentioned.length < genSources.length
+              ) {
+                const mentionedIds = new Set(mentioned.map((s) => s.id));
+                const rest = genSources.filter((s) => !mentionedIds.has(s.id));
+                try {
+                  acceptGenerated(await generateBatch(rest), rest);
+                } catch (restError) {
+                  if (restError instanceof RefusedSource) {
+                    await generateIndividually(rest);
+                  } else if (restError instanceof RejectedCandidate) {
+                    problems.push(restError.message);
+                  } else {
+                    throw restError;
+                  }
+                }
+                await generateIndividually(mentioned);
+              } else {
+                await generateIndividually(genSources);
+              }
+            }
+          } else {
+            throw error;
+          }
         }
       }
       lastCandidate = JSON.stringify(merged());
@@ -852,8 +1003,37 @@ export async function runQuizVariant(versionId: string) {
       }
       if (row.teacherEdited)
         throw new Error(problems[0] ?? "Verification failed.");
-      if (round >= MAX_GENERATION_ATTEMPTS)
+      if (
+        toGenerate.size === 0 &&
+        pendingVerify.size === 0 &&
+        refused.size > 0
+      ) {
+        const details = sources
+          .map((s, idx) => {
+            const reason = refused.get(s.id);
+            if (!reason) return null;
+            const label = `Question ${idx + 1}`;
+            return reason.includes(label) ? reason : `${label}: ${reason}`;
+          })
+          .filter((d): d is string => d !== null);
+        const savedNote =
+          accepted.size > 0
+            ? ` (${accepted.size}/${sources.length} other questions verified and saved — edit the flagged question or retry with guidance.)`
+            : "";
+        throw new RefusedSource(`${details.join(" | ")}${savedNote}`);
+      }
+      if (round >= MAX_GENERATION_ATTEMPTS) {
+        if (refused.size > 0) {
+          for (const [id, reason] of refused) {
+            const idx = sources.findIndex((s) => s.id === id);
+            const label = idx >= 0 ? `Question ${idx + 1}` : id;
+            problems.push(
+              reason.includes(label) ? reason : `${label}: ${reason}`,
+            );
+          }
+        }
         throw new RejectedCandidate(problems.at(-1) ?? "Verification failed.");
+      }
       rejections.push(...problems.map((p) => p.slice(0, 500)));
       if (accepted.size)
         await write({
@@ -862,8 +1042,9 @@ export async function runQuizVariant(versionId: string) {
         });
     }
   } catch (error) {
-    const message =
+    const rawMessage =
       error instanceof Error ? error.message : "Generation failed";
+    const message = humanizeSourceQuestionIds(rawMessage, sources);
     const failed = await write({
       status: "FAILED",
       questions: lastCandidate,

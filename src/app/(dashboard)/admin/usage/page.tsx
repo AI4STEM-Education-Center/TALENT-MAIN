@@ -8,6 +8,7 @@ import {
   USAGE_KINDS,
   type AdminSearchParams,
 } from "@/lib/admin-usage";
+import { formatDateTime } from "@/lib/format-date";
 
 export default async function AdminUsagePage({
   searchParams,
@@ -153,10 +154,10 @@ export default async function AdminUsagePage({
                       )}
                     </td>
                     <td className="p-2 whitespace-nowrap">
-                      {row.startedAt.toLocaleString()}
+                      {formatDateTime(row.startedAt)}
                       {usage.kind !== "results" && row.completedAt && (
                         <p className="text-xs text-muted-foreground">
-                          Ended {row.completedAt.toLocaleString()}
+                          Ended {formatDateTime(row.completedAt)}
                         </p>
                       )}
                     </td>
