@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, AlertCircle } from "lucide-react";
 import MaterialAnalysisEditor from "./material-analysis-editor";
 import { materialLinkedToClass } from "@/lib/learning-material";
+import { formatDate } from "@/lib/format-date";
 
 export default async function MaterialViewerPage(props: {
   params: Promise<{ id: string; materialId: string }>;
@@ -55,7 +56,7 @@ export default async function MaterialViewerPage(props: {
           </h1>
           <p className="text-sm text-gray-500 mt-1">
             {material.totalPages} Pages • Processed on{" "}
-            {new Date(material.updatedAt).toLocaleDateString()}
+            {formatDate(material.updatedAt)}
           </p>
         </div>
       </div>

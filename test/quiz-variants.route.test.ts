@@ -1352,4 +1352,33 @@ describe("redesigned generation rounds", () => {
     expect(incumbent.coachRole).toBe("COACH_CHECK3");
     expect(incumbent.status).toBe("PUBLISHED");
   });
+
+  it("refreshes sourceSnapshot on retry of a FAILED draft after the teacher edits the source question", async () => {
+    const f = await fixture();
+    login(f.teacher.user.id, "TEACHER");
+    await prisma.quizPracticeVersion.update({
+      where: { id: f.version.id },
+      data: {
+        status: "FAILED",
+        error: "Source question cannot be varied safely.",
+        questions: "[]",
+      },
+    });
+    await prisma.question.update({
+      where: { id: f.question.id },
+      data: { text: "An anchored boat observes waves of 2 Hz; what is 2 + 2?" },
+    });
+    const res = await change(
+      req({ versionId: f.version.id, action: "retry" }),
+      ctx(f.quiz.id),
+    );
+    expect(res.status).toBe(202);
+    const updated = await prisma.quizPracticeVersion.findUniqueOrThrow({
+      where: { id: f.version.id },
+    });
+    expect(updated.status).toBe("QUEUED");
+    expect(JSON.parse(updated.sourceSnapshot)[0].text).toBe(
+      "An anchored boat observes waves of 2 Hz; what is 2 + 2?",
+    );
+  });
 });

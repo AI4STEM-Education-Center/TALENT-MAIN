@@ -13,6 +13,7 @@ import {
   isReplayArea,
 } from "@/lib/session-recording";
 import { areaWhere, parseAreas } from "@/lib/session-recording-server";
+import { formatDateTime } from "@/lib/format-date";
 
 const PAGE_SIZE = 50;
 
@@ -168,7 +169,7 @@ export default async function SessionReplaysPage({
                       </p>
                     </td>
                     <td className="p-2 whitespace-nowrap">
-                      {row.startedAt.toLocaleString()}
+                      {formatDateTime(row.startedAt)}
                     </td>
                     <td className="p-2 whitespace-nowrap">
                       {formatOffset(

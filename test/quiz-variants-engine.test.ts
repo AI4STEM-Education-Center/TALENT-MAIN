@@ -876,3 +876,128 @@ describe("stale draft sweep", () => {
     ).toBe(0);
   });
 });
+
+describe("refusal isolation and partial draft recovery", () => {
+  const s1 = { ...source, id: "q-ok-1", sourceQuestionId: "q-ok-1" };
+  const s2 = {
+    ...source,
+    id: "cmwp9s3zk006h01nvfknp84nv",
+    sourceQuestionId: "cmwp9s3zk006h01nvfknp84nv",
+    text: "What is 10/2?",
+    answerNumeric: 5,
+    solution: "10/2=5",
+  };
+  const c1 = {
+    ...s1,
+    id: "v-ok-1",
+    text: "What is 12/3?",
+    answerNumeric: 4,
+    solution: "12/3=4",
+  };
+  const c2 = {
+    ...s2,
+    id: "v-ok-2",
+    text: "What is 14/2?",
+    answerNumeric: 7,
+    solution: "14/2=7",
+  };
+  const r1 = {
+    sourceQuestionId: s1.id,
+    answerNumeric: 4,
+    correctOptionId: null,
+    intentPreserved: true,
+    unambiguous: true,
+    explanation: "12/3=4",
+  };
+  const r2 = {
+    sourceQuestionId: s2.id,
+    answerNumeric: 7,
+    correctOptionId: null,
+    intentPreserved: true,
+    unambiguous: true,
+    explanation: "14/2=7",
+  };
+
+  it("isolates a single refused question, saves verified siblings, and humanizes its ID", async () => {
+    const quiz = await prisma.quiz.create({ data: { name: "Multi" } });
+    const version = await prisma.quizPracticeVersion.create({
+      data: {
+        quizId: quiz.id,
+        name: "Coach Check 3",
+        variation: "COACH_CHECK3",
+        sourceSnapshot: JSON.stringify([s1, s2]),
+        objectives: JSON.stringify([
+          { sourceQuestionId: s1.id, objective: "Divide whole numbers." },
+          { sourceQuestionId: s2.id, objective: "Divide even numbers." },
+        ]),
+      },
+    });
+    vi.mocked(streamJsonCompletion)
+      // Batch call refuses naming s2's CUID
+      .mockResolvedValueOnce(
+        answer({
+          questions: [],
+          refusalReason: `Teacher review needed for source question ${s2.id}: missing direction.`,
+        }),
+      )
+      // Isolated call for unmentioned s1 succeeds
+      .mockResolvedValueOnce(answer({ questions: [c1] }))
+      // Isolated retry for mentioned s2 still refuses
+      .mockResolvedValueOnce(
+        answer({
+          questions: [],
+          refusalReason: `Teacher review needed for source question ${s2.id}: missing direction.`,
+        }),
+      )
+      // Blind verification for s1 succeeds
+      .mockResolvedValueOnce(answer({ reviews: [r1] }));
+
+    await runQuizVariant(version.id);
+    const failed = await prisma.quizPracticeVersion.findUniqueOrThrow({
+      where: { id: version.id },
+    });
+    expect(failed.status).toBe("FAILED");
+    expect(failed.completedCount).toBe(1);
+    expect(JSON.parse(failed.questions)).toHaveLength(1);
+    expect(JSON.parse(failed.questions)[0].sourceQuestionId).toBe(s1.id);
+    expect(failed.error).toContain("Question 2");
+    expect(failed.error).not.toContain(s2.id);
+    expect(failed.error).toContain("1/2 other questions verified and saved");
+
+    // Now the teacher sends guidance via revise -> only s2 is regenerated; s1 is kept!
+    const revised = await prisma.quizPracticeVersion.create({
+      data: {
+        quizId: quiz.id,
+        name: "Coach Check 3",
+        variation: "COACH_CHECK3",
+        sourceSnapshot: failed.sourceSnapshot,
+        objectives: failed.objectives,
+        revisedFromId: failed.id,
+        feedback: "Assume wave travels right and boat is stationary.",
+      },
+    });
+    vi.mocked(streamJsonCompletion).mockClear();
+    vi.mocked(streamJsonCompletion)
+      .mockResolvedValueOnce(answer({ questions: [c2] }))
+      .mockResolvedValueOnce(answer({ reviews: [r2] }));
+
+    await runQuizVariant(revised.id);
+    const done = await prisma.quizPracticeVersion.findUniqueOrThrow({
+      where: { id: revised.id },
+    });
+    expect(done.status).toBe("REVIEW");
+    expect(done.completedCount).toBe(2);
+    expect(JSON.parse(done.questions)).toHaveLength(2);
+    // Only 1 generate + 1 verify call for s2 (s1 was preserved!)
+    expect(streamJsonCompletion).toHaveBeenCalledTimes(2);
+    const genPrompt = vi.mocked(streamJsonCompletion).mock.calls[0][1]
+      .messages[1].content as string;
+    const sourceQuizLine = genPrompt
+      .split("\n")
+      .find((line) => line.startsWith("Source quiz: "))!;
+    expect(sourceQuizLine).toContain(s2.id);
+    expect(sourceQuizLine).not.toContain(s1.id);
+    expect(genPrompt).not.toContain(s1.id);
+    expect(genPrompt).toContain("Assume wave travels right");
+  });
+});
