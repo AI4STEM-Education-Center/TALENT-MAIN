@@ -88,12 +88,22 @@ function resolveOptions(
   return options;
 }
 
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** Short zone name for `date` in `timeZone` (default: the runtime's zone). */
 function zoneLabel(date: Date, timeZone: string | undefined): string {
+  const key = timeZone ?? "";
+  let formatter = zoneFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+      timeZone,
+      timeZoneName: "short",
+    });
+    zoneFormatters.set(key, formatter);
+  }
   return (
-    new Intl.DateTimeFormat(DISPLAY_LOCALE, { timeZone, timeZoneName: "short" })
-      .formatToParts(date)
-      .find((p) => p.type === "timeZoneName")?.value ?? ""
+    formatter.formatToParts(date).find((p) => p.type === "timeZoneName")
+      ?.value ?? ""
   );
 }
 
