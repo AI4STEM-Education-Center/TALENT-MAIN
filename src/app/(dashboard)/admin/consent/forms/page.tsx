@@ -17,6 +17,7 @@ import {
 import { useAlert } from "@/components/ui/confirm-dialog";
 import { previewConsentHtml } from "@/lib/consent-html-preview";
 import { AlertTriangle, Eye, FileText, Loader2 } from "lucide-react";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface ConsentVersionRow {
   id: string;
@@ -303,7 +304,7 @@ export default function AdminConsentFormsPage() {
                   <td className="p-2">{v.version}</td>
                   <td className="p-2">{v.title}</td>
                   <td className="p-2 text-xs">
-                    {new Date(v.createdAt).toLocaleString()}
+                    <LocalTime value={v.createdAt} />
                   </td>
                   <td className="p-2">
                     <Badge variant={v.isActive ? "default" : "secondary"}>

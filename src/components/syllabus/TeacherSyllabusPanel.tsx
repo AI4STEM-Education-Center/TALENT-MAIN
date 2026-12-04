@@ -23,9 +23,9 @@ import { SyllabusView } from "./SyllabusView";
 import { SyllabusEditor } from "./SyllabusEditor";
 import { SyllabusUpload } from "./SyllabusUpload";
 import { AskAssistantButton } from "./AskAssistantButton";
-import { formatDateTime } from "@/lib/format-date";
 import type { SyllabusContent } from "@/lib/syllabus";
 import type { TeacherSyllabusView } from "@/lib/syllabus-server";
+import { LocalTime } from "@/components/ui/local-time";
 
 const POLL_MS = 4_000;
 
@@ -210,10 +210,17 @@ export function TeacherSyllabusPanel({
 
       {syllabus?.content && (
         <p className="text-xs text-muted-foreground">
-          {syllabus.editedAt
-            ? `Edited ${formatDateTime(syllabus.editedAt)}`
-            : syllabus.extractedAt &&
-              `Extracted ${formatDateTime(syllabus.extractedAt)}`}
+          {syllabus.editedAt ? (
+            <>
+              Edited <LocalTime value={syllabus.editedAt} />
+            </>
+          ) : (
+            syllabus.extractedAt && (
+              <>
+                Extracted <LocalTime value={syllabus.extractedAt} />
+              </>
+            )
+          )}
           {syllabus.originalName && ` · from ${syllabus.originalName}`}{" "}
           <AiMetricsLine metrics={syllabus.ai} />
         </p>

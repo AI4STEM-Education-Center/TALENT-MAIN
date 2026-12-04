@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SyllabusView } from "@/components/syllabus/SyllabusView";
 import { AskAssistantButton } from "@/components/syllabus/AskAssistantButton";
-import { formatDate } from "@/lib/format-date";
 import { isoDay } from "@/lib/syllabus";
 import {
   enrolledClass,
   findSyllabus,
   toStudentView,
 } from "@/lib/syllabus-server";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default async function StudentSyllabusPage({
   params,
@@ -39,7 +39,8 @@ export default async function StudentSyllabusPage({
           <h1 className="text-3xl font-bold">Syllabus</h1>
           {syllabus && (
             <p className="mt-1 text-sm text-muted-foreground">
-              Last updated {formatDate(syllabus.updatedAt)}
+              Last updated{" "}
+              <LocalTime value={syllabus.updatedAt} format="date" />
             </p>
           )}
         </div>

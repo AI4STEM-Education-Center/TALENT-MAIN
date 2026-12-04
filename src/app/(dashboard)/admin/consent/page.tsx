@@ -16,6 +16,7 @@ import {
 import { Loader2, Download, Eye, Settings, FileText } from "lucide-react";
 import { useAlert } from "@/components/ui/confirm-dialog";
 import { useAdminCanEdit } from "@/components/admin/use-admin-can-edit";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface ConsentRecordRow {
   id: string;
@@ -308,7 +309,7 @@ export default function AdminConsentPage() {
                     {r.formVersion.title} ({r.formVersion.version})
                   </td>
                   <td className="p-2 text-xs">
-                    {new Date(r.signedAt).toLocaleString()}
+                    <LocalTime value={r.signedAt} />
                   </td>
                   <td className="p-2 text-xs capitalize">{r.deviceType}</td>
                   <td className="p-2 text-right">

@@ -27,6 +27,7 @@ import {
   Settings,
   Clock,
 } from "lucide-react";
+import { useLocalTimeFormat } from "@/components/ui/local-time";
 
 interface Topic {
   id: string;
@@ -48,14 +49,6 @@ interface ClassQuiz {
   quiz: Quiz;
 }
 
-/** Format a stored timestamp for the compact summary badge (e.g. "Jun 20"). */
-function formatShort(value?: string | Date | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 /** Convert a stored timestamp into the local `YYYY-MM-DDTHH:mm` a datetime-local wants. */
 function toLocalInput(value?: string | Date | null): string {
   if (!value) return "";
@@ -74,9 +67,13 @@ function fromLocalInput(value: string): string | null {
 
 /** Compact summary of a quiz's per-class settings (window + attempt cap). */
 function SettingsSummary({ cq }: { cq: ClassQuiz }) {
+  // Browser-local, e.g. "Jun 20, 9:00 AM EDT"; UTC until hydration.
+  const fmt = useLocalTimeFormat();
   const parts: string[] = [];
-  if (cq.availableFrom) parts.push(`Opens ${formatShort(cq.availableFrom)}`);
-  if (cq.availableUntil) parts.push(`Closes ${formatShort(cq.availableUntil)}`);
+  if (cq.availableFrom)
+    parts.push(`Opens ${fmt(cq.availableFrom, "monthDayTime")}`);
+  if (cq.availableUntil)
+    parts.push(`Closes ${fmt(cq.availableUntil, "monthDayTime")}`);
   if (cq.maxAttempts && cq.maxAttempts > 0) {
     parts.push(`${cq.maxAttempts} attempt${cq.maxAttempts !== 1 ? "s" : ""}`);
   }

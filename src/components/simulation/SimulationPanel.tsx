@@ -18,6 +18,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { GuardrailFeedbackButton } from "@/components/guardrails/GuardrailFeedbackButton";
 import { FeedbackRatingForm } from "@/components/feedback/FeedbackRatingForm";
 import { MyFeedbackProvider } from "@/components/feedback/my-feedback";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface FeedbackRound {
   id: string;
@@ -215,7 +216,7 @@ export function SimulationPanel({
                           {f.authorName ?? "Reviewer"}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {new Date(f.createdAt).toLocaleString()}
+                          <LocalTime value={f.createdAt} />
                         </span>
                         {f.status === "APPLIED" && (
                           <Badge variant="success">Applied</Badge>

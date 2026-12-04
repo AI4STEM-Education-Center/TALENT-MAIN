@@ -29,6 +29,7 @@ import type {
   CoachFlagCode,
   TutoringAttemptRecord,
 } from "@/lib/wrong-answer-coach-types";
+import { LocalTime } from "@/components/ui/local-time";
 
 export interface CoachReviewDetail {
   id: string;
@@ -846,10 +847,7 @@ export function CoachReviewDetailDrawer({
                         {m.role} • {m.kind}
                       </span>
                       <span>
-                        {new Date(m.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        <LocalTime value={m.createdAt} format="time" />
                       </span>
                     </div>
                     <p className="whitespace-pre-wrap text-foreground">

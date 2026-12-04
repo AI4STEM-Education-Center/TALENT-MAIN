@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { errorMessage } from "@/lib/errors";
+import { formatTimestamp } from "@/lib/format-date";
 
 // Client-side view of the export file. Only what the picker needs — the server
 // re-validates the whole bundle on import.
@@ -115,7 +116,7 @@ export function AiConfigTransfer({
         bundle,
         exportedLabel:
           exportedAt && !Number.isNaN(exportedAt.getTime())
-            ? exportedAt.toLocaleString()
+            ? formatTimestamp(exportedAt)
             : null,
         version: (prev?.version ?? 0) + 1,
       }));

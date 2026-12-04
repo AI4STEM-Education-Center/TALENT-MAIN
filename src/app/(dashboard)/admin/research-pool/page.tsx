@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Download, Loader2, Mail } from "lucide-react";
 import { consentLevelLabel, type PoolEntry } from "@/lib/research-email";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default function ResearchPoolPage() {
   const [entries, setEntries] = useState<PoolEntry[] | null>(null);
@@ -131,9 +132,10 @@ export default function ResearchPoolPage() {
                     {consentLevelLabel(e.consentLevel) || "—"}
                   </td>
                   <td className="whitespace-nowrap p-2 text-xs">
-                    {new Date(
-                      (e.irbAgreedAt ?? e.surveyAgreedAt) as string,
-                    ).toLocaleDateString()}
+                    <LocalTime
+                      value={(e.irbAgreedAt ?? e.surveyAgreedAt) as string}
+                      format="date"
+                    />
                   </td>
                 </tr>
               ))}

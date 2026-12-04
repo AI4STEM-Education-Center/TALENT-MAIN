@@ -16,6 +16,7 @@ import {
   Save,
   Server,
 } from "lucide-react";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface BackupConfig {
   webdavUrl: string | null;
@@ -337,9 +338,11 @@ export default function AdminBackupPage() {
             <div>
               Last run:{" "}
               <span className="font-medium">
-                {status.lastRunAt
-                  ? new Date(status.lastRunAt).toLocaleString()
-                  : "never"}
+                {status.lastRunAt ? (
+                  <LocalTime value={status.lastRunAt} />
+                ) : (
+                  "never"
+                )}
               </span>{" "}
               {status.lastStatus && (
                 <span
@@ -358,9 +361,11 @@ export default function AdminBackupPage() {
             <div>
               Next run:{" "}
               <span className="font-medium">
-                {status.nextRunAt
-                  ? new Date(status.nextRunAt).toLocaleString()
-                  : "—"}
+                {status.nextRunAt ? (
+                  <LocalTime value={status.nextRunAt} />
+                ) : (
+                  "—"
+                )}
               </span>
             </div>
             {status.lastError && (
@@ -613,7 +618,7 @@ export default function AdminBackupPage() {
                 >
                   <div className="min-w-0">
                     <p className="font-medium truncate">
-                      {new Date(b.date).toLocaleString()}
+                      <LocalTime value={b.date} />
                     </p>
                     <p className="text-xs text-muted-foreground truncate font-mono">
                       {b.name} · {formatBytes(b.size)}

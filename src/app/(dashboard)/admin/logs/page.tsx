@@ -21,6 +21,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatTimestamp } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface SystemLog {
   id: string;
@@ -205,8 +207,7 @@ export default function AdminLogsPage() {
           }
           detail={
             summary?.lastUsage
-              ? // react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- summary arrives from a client fetch, so this branch renders nothing during SSR and cannot mismatch
-                new Date(summary.lastUsage.createdAt).toLocaleString()
+              ? formatTimestamp(summary.lastUsage.createdAt)
               : "No samples yet"
           }
         />
@@ -384,8 +385,7 @@ function LogRow({
         onClick={hasDetail ? onToggle : undefined}
       >
         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-          {/* react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- logs arrive from a client fetch, so no rows render during SSR and cannot mismatch */}
-          {new Date(log.createdAt).toLocaleString()}
+          <LocalTime value={log.createdAt} />
         </td>
         <td className="px-4 py-3">{severityBadge(log.severity)}</td>
         <td className="px-4 py-3 text-muted-foreground">{log.category}</td>

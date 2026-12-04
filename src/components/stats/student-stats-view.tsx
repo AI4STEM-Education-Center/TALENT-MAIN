@@ -22,17 +22,10 @@ import {
   resolveStudentUgaId,
   type StudentKnowledgeProfile,
 } from "@/lib/knowledge-tracing";
+import { LocalTime } from "@/components/ui/local-time";
 
 const fmtDateTime = (d: Date | null) =>
-  d
-    ? new Date(d).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : "—";
+  d ? <LocalTime value={d} format="dateTimeMedium" /> : "—";
 
 function KnowledgeTracingCard({
   ktProfile,

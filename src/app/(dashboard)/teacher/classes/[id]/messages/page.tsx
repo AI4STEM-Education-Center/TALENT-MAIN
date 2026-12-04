@@ -21,6 +21,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { formatTimestamp } from "@/lib/format-date";
 
 interface QuotaResult {
   dailyLimit: number;
@@ -250,7 +251,7 @@ export default function ClassMessagesPage() {
     const messages: MessageRow[] = Array.isArray(payload.messages)
       ? payload.messages.map((m: Omit<MessageRow, "sentAtLabel">) => ({
           ...m,
-          sentAtLabel: new Date(m.createdAt).toLocaleString(),
+          sentAtLabel: formatTimestamp(m.createdAt),
         }))
       : [];
     const students: RecipientStudent[] = Array.isArray(payload.recipients)

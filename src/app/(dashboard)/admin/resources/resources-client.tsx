@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResourceChart, type ChartSeries } from "./resource-chart";
+import { LocalTime } from "@/components/ui/local-time";
 
 // ─── API shapes (mirrors /api/admin/resources) ──────────────────────────────
 
@@ -939,7 +940,7 @@ export function ResourcesClient() {
         {data && (
           <p className="text-xs text-muted-foreground">
             Sampled every {Math.round(data.sampleIntervalMs / 1000)}s · updated{" "}
-            {new Date(data.generatedAt).toLocaleTimeString()}
+            <LocalTime value={data.generatedAt} format="timeSeconds" />
           </p>
         )}
       </div>
