@@ -11,6 +11,7 @@ import {
   type SurveyAnswers,
   type SurveyQuestion,
 } from "@/lib/survey";
+import { LocalTime } from "@/components/ui/local-time";
 
 type ResponseRow = {
   id: string;
@@ -139,7 +140,7 @@ export default function SurveyResponsesPage({
                   )}
                 </td>
                 <td className="whitespace-nowrap p-2 text-xs">
-                  {new Date(r.submittedAt).toLocaleString()}
+                  <LocalTime value={r.submittedAt} />
                 </td>
                 <td className="p-2 text-xs">{r.irbAgreed ? "Agreed" : "—"}</td>
                 {isPre && (

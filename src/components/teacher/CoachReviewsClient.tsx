@@ -16,6 +16,7 @@ import {
   COACH_FLAG_CODES,
   type CoachFlagCode,
 } from "@/lib/wrong-answer-coach-types";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface CoachSessionRow {
   id: string;
@@ -276,10 +277,7 @@ export function CoachReviewsClient({
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <span>
                         Started{" "}
-                        {new Date(row.startedAt).toLocaleString([], {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })}
+                        <LocalTime value={row.startedAt} format="dateTime" />
                       </span>
                       <span>• State: {row.state}</span>
                       {row.check2TopVoteCount !== null && (

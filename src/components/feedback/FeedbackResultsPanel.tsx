@@ -24,7 +24,6 @@ import { useAlert } from "@/components/ui/confirm-dialog";
 import { StatTile } from "@/components/viz/StatTile";
 import { DistributionChart } from "@/components/viz/DistributionChart";
 import { sequentialColor } from "@/components/viz/palette";
-import { formatDateTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import {
   FEEDBACK_AUDIENCES,
@@ -37,6 +36,7 @@ import {
   formatAverageRating,
   type FeedbackSummary,
 } from "@/lib/content-feedback";
+import { LocalTime } from "@/components/ui/local-time";
 
 const ALL = "ALL";
 
@@ -735,7 +735,9 @@ function FeedbackListItem({ row }: { row: FeedbackRow }) {
         <span>·</span>
         <span>{audienceLabel(row.audience)} feedback</span>
         <span>·</span>
-        <span>{formatDateTime(row.createdAt)}</span>
+        <span>
+          <LocalTime value={row.createdAt} />
+        </span>
       </div>
 
       <p className="mt-2 font-medium">

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { ContactTeacherDialog } from "./contact-teacher-dialog";
 import { GRADED_ATTEMPTS } from "@/lib/alternative-retake";
-import { formatDate } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default async function StudentClassPage({
   params,
@@ -224,11 +224,6 @@ export default async function StudentClassPage({
                         now,
                       );
 
-                      const dateFmt: Intl.DateTimeFormatOptions = {
-                        month: "short",
-                        day: "numeric",
-                      };
-
                       return (
                         <div
                           key={quiz.id}
@@ -254,12 +249,20 @@ export default async function StudentClassPage({
                               <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                                 {notOpenYet && opensAt && (
                                   <span>
-                                    Opens {formatDate(opensAt, dateFmt)}
+                                    Opens{" "}
+                                    <LocalTime
+                                      value={opensAt}
+                                      format="monthDayTime"
+                                    />
                                   </span>
                                 )}
                                 {closed && closesAt && (
                                   <span>
-                                    Closed {formatDate(closesAt, dateFmt)}
+                                    Closed{" "}
+                                    <LocalTime
+                                      value={closesAt}
+                                      format="monthDayTime"
+                                    />
                                   </span>
                                 )}
                                 {maxAttempts != null && maxAttempts > 0 && (

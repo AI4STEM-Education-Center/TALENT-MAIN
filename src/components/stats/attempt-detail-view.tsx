@@ -21,15 +21,11 @@ import {
   presignQuestionFigure,
   presignOptionImage,
 } from "@/lib/question-figures";
+import { LocalTime } from "@/components/ui/local-time";
 
-const fmtDateTime = (d: Date) =>
-  new Date(d).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const fmtDateTime = (d: Date) => (
+  <LocalTime value={d} format="dateTimeMedium" />
+);
 
 /**
  * Staff-only full attempt detail: the complete per-question review with the

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertTriangle, Check, Loader2, Save, UserRound } from "lucide-react";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface Profile {
   firstName: string;
@@ -14,16 +15,6 @@ interface Profile {
   username: string;
   role: string;
   createdAt: string;
-}
-
-/** Fixed locale + UTC so the server and the browser render the same string. */
-function formatJoined(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 }
 
 export function ProfileDetails() {
@@ -196,7 +187,8 @@ export function ProfileDetails() {
                 </p>
                 {profile && (
                   <p className="text-xs text-muted-foreground">
-                    Member since {formatJoined(profile.createdAt)}
+                    Member since{" "}
+                    <LocalTime value={profile.createdAt} format="dateLong" />
                   </p>
                 )}
               </div>

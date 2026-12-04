@@ -12,10 +12,10 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import { MathText } from "@/components/ui/math-text";
-import { formatDateTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import type { UnifiedQuizOverview } from "@/lib/quiz-overview";
 import type { LaunchMode, ModeStatus } from "./unified-launcher-model";
+import { LocalTime } from "@/components/ui/local-time";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -344,7 +344,7 @@ export function RecentAttempts({
                 </span>
               )}
               <span className="text-xs text-muted-foreground">
-                {formatDateTime(attempt.startedAt)}
+                <LocalTime value={attempt.startedAt} />
               </span>
               {attempt.completedAt && (
                 <Link

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GraduationCap, BookOpen, ChevronRight, Inbox } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDate } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 /** Classes shown on the dashboard before deferring to the full /student/classes list. */
 const DASHBOARD_CLASS_PREVIEW = 3;
@@ -137,7 +137,7 @@ export default async function StudentDashboard() {
                       ? `${n.message.sender.firstName} ${n.message.sender.lastName}`
                       : "AI4Talent"}
                     {n.message?.class ? ` · ${n.message.class.name}` : ""} ·{" "}
-                    {formatDate(n.createdAt)}
+                    <LocalTime value={n.createdAt} format="date" />
                   </p>
                 </Link>
               ))

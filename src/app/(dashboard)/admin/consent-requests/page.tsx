@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Inbox, Loader2, X } from "lucide-react";
 import { useAdminCanEdit } from "@/components/admin/use-admin-can-edit";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface RequestRow {
   id: string;
@@ -144,7 +145,7 @@ export default function AdminConsentRequestsPage() {
                       <p className="mt-1 text-xs text-muted-foreground">
                         Grade column: {request.gradeColumnName} (
                         {request.pointsAwarded} points) ·{" "}
-                        {new Date(request.requestedAt).toLocaleString()}
+                        <LocalTime value={request.requestedAt} />
                       </p>
                     </div>
                     <Badge

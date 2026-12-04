@@ -36,6 +36,7 @@ import {
   type SurveyRole,
 } from "@/lib/survey";
 import { extractPdfText } from "@/lib/pdf-text-client";
+import { LocalTime } from "@/components/ui/local-time";
 
 type FormRow = {
   id: string;
@@ -467,9 +468,11 @@ export default function AdminSurveysPage() {
                       {f.promptInApp && f.promptAudience && (
                         <p className="text-xs text-muted-foreground">
                           In-app prompt since{" "}
-                          {f.promptStartedAt
-                            ? new Date(f.promptStartedAt).toLocaleString()
-                            : "—"}
+                          {f.promptStartedAt ? (
+                            <LocalTime value={f.promptStartedAt} />
+                          ) : (
+                            "—"
+                          )}
                           : {f.promptAudience.completed} of{" "}
                           {f.promptAudience.eligible} eligible{" "}
                           {rolePlural(f.role)} completed

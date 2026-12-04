@@ -22,6 +22,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface User {
   id: string;
@@ -199,7 +200,7 @@ export default function AdminUsersPage() {
                               </div>
                             </td>
                             <td className="px-6 py-4 text-muted-foreground">
-                              {new Date(user.createdAt).toLocaleDateString()}
+                              <LocalTime value={user.createdAt} format="date" />
                             </td>
                             <td className="px-6 py-4 text-right">
                               {canEdit && (

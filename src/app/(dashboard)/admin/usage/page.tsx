@@ -8,7 +8,7 @@ import {
   USAGE_KINDS,
   type AdminSearchParams,
 } from "@/lib/admin-usage";
-import { formatDateTime } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default async function AdminUsagePage({
   searchParams,
@@ -154,10 +154,10 @@ export default async function AdminUsagePage({
                       )}
                     </td>
                     <td className="p-2 whitespace-nowrap">
-                      {formatDateTime(row.startedAt)}
+                      <LocalTime value={row.startedAt} />
                       {usage.kind !== "results" && row.completedAt && (
                         <p className="text-xs text-muted-foreground">
-                          Ended {formatDateTime(row.completedAt)}
+                          Ended <LocalTime value={row.completedAt} />
                         </p>
                       )}
                     </td>

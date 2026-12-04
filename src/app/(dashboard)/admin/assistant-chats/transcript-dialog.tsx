@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { CoachQuestionView } from "@/lib/assistant/coach-types";
 import type { AdminTranscriptTurn } from "@/lib/assistant/admin-transcript-types";
 import { TranscriptCards } from "./transcript-cards";
+import { LocalTime } from "@/components/ui/local-time";
 
 const MARKDOWN_CLASS =
   "text-sm [&_p]:mb-2 [&_p:last-child]:mb-0 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:font-semibold [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs [&_table]:w-full [&_table]:text-xs [&_th]:border-b [&_th]:border-border [&_th]:px-1 [&_th]:py-1 [&_th]:text-left [&_td]:border-b [&_td]:border-border/50 [&_td]:px-1 [&_td]:py-1";
@@ -172,7 +173,7 @@ export function TranscriptDialog({
             {data && (
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
                 {data.userName} · {data.userEmail} · {data.audience} assistant ·{" "}
-                {new Date(data.createdAt).toLocaleString()}
+                <LocalTime value={data.createdAt} />
               </p>
             )}
           </div>

@@ -12,9 +12,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime } from "./format";
 import { IngestionTokens } from "./ingestion-tokens";
 import { PressureTrendChart } from "./pressure-trend-chart";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface PressureResult {
   id: string;
@@ -159,7 +159,7 @@ function SummaryCards({
         <CardContent>
           <div className="text-2xl font-bold">{latest?.status ?? "—"}</div>
           <p className="text-xs text-muted-foreground">
-            {latest ? formatDateTime(latest.createdAt) : "No run yet"}
+            {latest ? <LocalTime value={latest.createdAt} /> : "No run yet"}
           </p>
         </CardContent>
       </Card>
@@ -217,7 +217,7 @@ function RunResultRow({ result }: { result: PressureResult }) {
   return (
     <tr className="border-b align-top last:border-0">
       <td className="whitespace-nowrap py-4 pr-4">
-        {formatDateTime(result.createdAt)}
+        <LocalTime value={result.createdAt} />
         <div className="mt-1 font-mono text-xs text-muted-foreground">
           {result.runId}
         </div>

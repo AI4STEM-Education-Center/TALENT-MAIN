@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Copy, Check, Link2, Plus } from "lucide-react";
-import { formatDate } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface Invitation {
   id: string;
@@ -170,7 +170,9 @@ export function InviteClient({
                     {inv.maxUses ? `/${inv.maxUses}` : ""} uses
                   </span>
                   {inv.expiresAt && (
-                    <span>Expires {formatDate(inv.expiresAt)}</span>
+                    <span>
+                      Expires <LocalTime value={inv.expiresAt} format="date" />
+                    </span>
                   )}
                   {!inv.expiresAt && !inv.maxUses && (
                     <span>No expiry or use limit</span>
