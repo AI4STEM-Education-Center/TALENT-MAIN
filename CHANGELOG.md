@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.33 - 2026-12-04
+
+- Improved timestamps across administrator, teacher, and student pages to display in each viewer's own browser time zone with its short zone label (for example `9:05 AM EST` or `6:05 AM PST`), replacing the previous mix of UTC and Eastern times, and added times to quiz open and close badges.
+- Improved alternative quiz variant generation to recover from model refusals and retry affected questions instead of failing the batch.
+
 ## v0.0.32 - 2026-11-27
 
 - Added a guided post-quiz review workflow with a reformed wrong-answer coach, thoughts-first diagnostics, interactive resource and practice cards with interaction tracking, and a unified quiz launcher supporting official and alternative question opt-out.
