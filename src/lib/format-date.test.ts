@@ -36,6 +36,19 @@ describe("formatTimestamp", () => {
     );
   });
 
+  it("labels dateStyle/timeStyle output too", () => {
+    expect(
+      formatTimestamp(
+        INSTANT,
+        { dateStyle: "short", timeStyle: "short" },
+        "America/New_York",
+      ),
+    ).toBe("12/4/26, 9:05 AM EST");
+    expect(
+      formatTimestamp(INSTANT, { dateStyle: "medium" }, "America/New_York"),
+    ).toBe("Dec 4, 2026");
+  });
+
   it("returns an empty string for an invalid value", () => {
     expect(formatTimestamp("not a date")).toBe("");
   });

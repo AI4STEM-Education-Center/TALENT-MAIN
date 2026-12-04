@@ -88,6 +88,15 @@ function resolveOptions(
   return options;
 }
 
+/** Short zone name for `date` in `timeZone` (default: the runtime's zone). */
+function zoneLabel(date: Date, timeZone: string | undefined): string {
+  return (
+    new Intl.DateTimeFormat(DISPLAY_LOCALE, { timeZone, timeZoneName: "short" })
+      .formatToParts(date)
+      .find((p) => p.type === "timeZoneName")?.value ?? ""
+  );
+}
+
 /**
  * Formats `value` in `timeZone` (default: the runtime's own zone, i.e. the
  * browser's). Returns "" for an unparseable value.
@@ -99,19 +108,21 @@ export function formatTimestamp(
 ): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(DISPLAY_LOCALE, resolveOptions(format, timeZone));
+  const options = resolveOptions(format, timeZone);
+  const text = date.toLocaleString(DISPLAY_LOCALE, options);
+  // `timeStyle` rejects `timeZoneName`; "short"/"medium" carry no zone, so
+  // append it ("long"/"full" already include one).
+  if (
+    (options.timeStyle === "short" || options.timeStyle === "medium") &&
+    options.timeZoneName === undefined
+  ) {
+    return `${text} ${zoneLabel(date, timeZone)}`;
+  }
+  return text;
 }
-
-let zoneNameFormatter: Intl.DateTimeFormat | undefined;
 
 /** The runtime's short zone name, e.g. "EST" or "GMT+8". */
 export function localTimeZoneLabel(at: TimestampValue = Date.now()): string {
   const date = at instanceof Date ? at : new Date(at);
-  zoneNameFormatter ??= new Intl.DateTimeFormat(DISPLAY_LOCALE, {
-    timeZoneName: "short",
-  });
-  const part = zoneNameFormatter
-    .formatToParts(date)
-    .find((p) => p.type === "timeZoneName");
-  return part?.value ?? "";
+  return zoneLabel(date, undefined);
 }
