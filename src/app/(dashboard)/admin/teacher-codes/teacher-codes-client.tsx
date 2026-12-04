@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { DISPLAY_LOCALE, formatDateTime } from "@/lib/format-date";
+import { DISPLAY_LOCALE, formatTimestamp } from "@/lib/format-date";
 import {
   AlertTriangle,
   Ban,
@@ -96,7 +96,7 @@ function relativeTime(iso: string): string {
 }
 
 function absoluteTime(iso: string): string {
-  return formatDateTime(iso);
+  return formatTimestamp(iso);
 }
 
 export function TeacherCodesClient() {

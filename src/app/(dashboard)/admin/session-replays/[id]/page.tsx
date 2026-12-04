@@ -6,7 +6,7 @@ import { isAdmin } from "@/lib/roles";
 import { isReplayArea } from "@/lib/session-recording";
 import { SessionReplayPlayer } from "@/components/admin/session-replay-player";
 import { DeleteRecordingButton } from "@/components/admin/delete-recording-button";
-import { formatDateTime } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default async function SessionReplayPage({
   params,
@@ -54,7 +54,7 @@ export default async function SessionReplayPage({
             {user.firstName} {user.lastName}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {user.email} · {formatDateTime(recording.startedAt)} ·{" "}
+            {user.email} · <LocalTime value={recording.startedAt} /> ·{" "}
             <span className="capitalize">{recording.deviceType}</span> ·{" "}
             {recording.viewportWidth}×{recording.viewportHeight} · began on{" "}
             <span className="font-mono">{recording.entryPath}</span>

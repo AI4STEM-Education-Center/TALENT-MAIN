@@ -22,6 +22,7 @@ import {
   TierBadge,
   type ListResponse,
 } from "./transcript-dialog";
+import { LocalTime } from "@/components/ui/local-time";
 
 const ALL = "ALL";
 
@@ -208,7 +209,7 @@ export default function AdminAssistantChatsPage() {
                   className="transition-colors hover:bg-accent/50"
                 >
                   <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                    {new Date(row.lastMessageAt).toLocaleString()}
+                    <LocalTime value={row.lastMessageAt} />
                   </td>
                   <td className="px-4 py-3">
                     <span className="block">{row.userName}</span>

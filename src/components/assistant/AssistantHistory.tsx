@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AssistantConversation } from "./use-assistant-conversation";
+import { formatTimestamp } from "@/lib/format-date";
 
 /**
  * Short timestamp for a history row: a time for today, a weekday inside the last
@@ -13,11 +14,7 @@ function formatWhen(iso: string): string {
   const when = new Date(iso);
   const elapsedMs = Date.now() - when.getTime();
   if (elapsedMs < 24 * 60 * 60 * 1000) {
-    // react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- history is fetched after mount; SSR and initial hydration render no timestamps
-    return when.toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    return formatTimestamp(when, "time");
   }
   if (elapsedMs < 7 * 24 * 60 * 60 * 1000) {
     // react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- history is fetched after mount; SSR and initial hydration render no timestamps

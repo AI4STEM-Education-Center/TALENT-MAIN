@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAlert } from "@/components/ui/confirm-dialog";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface AdminOption {
   id: string;
@@ -145,10 +146,7 @@ export function RequestConsentExportDialog({ classId }: { classId: string }) {
             <p className="rounded-md bg-muted/50 p-3 text-sm">
               A request for this class is already pending review (
               {pending.gradeColumnName}, {pending.pointsAwarded} points,
-              requested{" "}
-              {new Date(pending.requestedAt).toLocaleDateString("en-US", {
-                timeZone: "UTC",
-              })}
+              requested <LocalTime value={pending.requestedAt} format="date" />
               ).
             </p>
           ) : (

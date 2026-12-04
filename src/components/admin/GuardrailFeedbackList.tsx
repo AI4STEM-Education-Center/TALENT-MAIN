@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MessageSquareWarning } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
+import { LocalTime } from "@/components/ui/local-time";
 
 type Status = "NEW" | "REVIEWED" | "DISMISSED";
 
@@ -136,7 +136,9 @@ export function GuardrailFeedbackList() {
                   </span>
                   <span>{row.blocked ? "blocked" : "warned"}</span>
                   <span>·</span>
-                  <span>{formatDateTime(row.createdAt)}</span>
+                  <span>
+                    <LocalTime value={row.createdAt} />
+                  </span>
                   {row.user && (
                     <>
                       <span>·</span>

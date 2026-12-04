@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Inbox, Mail, MailOpen, Loader2, CheckCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface NotificationItem {
   id: string;
@@ -182,7 +183,7 @@ export default function TeacherNotificationsPage() {
                       <span className="block text-xs text-muted-foreground mt-0.5">
                         {n.senderName}
                         {n.className ? ` · ${n.className}` : ""} ·{" "}
-                        {new Date(n.createdAt).toLocaleString()}
+                        <LocalTime value={n.createdAt} />
                       </span>
                       <span
                         className={cn(

@@ -15,9 +15,9 @@ import MaterialRetryButton from "./material-retry-button";
 import MaterialTitleEdit from "./material-title-edit";
 import { AiMetricsLine } from "@/components/ai-metrics-line";
 import { PoolSubmissionDialog } from "@/components/pool-submission-dialog";
-import { formatDate } from "@/lib/format-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface MaterialTag {
   id: string;
@@ -234,7 +234,9 @@ export default function MaterialsList({
                     <span>•</span>
                     <span>{mat.totalPages} Pages</span>
                     <span>•</span>
-                    <span>{formatDate(mat.createdAt)}</span>
+                    <span>
+                      <LocalTime value={mat.createdAt} format="date" />
+                    </span>
                   </div>
                   <label className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
                     <Tags className="size-4" />

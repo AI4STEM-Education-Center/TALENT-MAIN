@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatDateTime } from "./format";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface IngestionToken {
   id: string;
@@ -21,7 +21,7 @@ interface IngestionToken {
 }
 
 function formatDate(value: string | null) {
-  return value ? formatDateTime(value) : "Never";
+  return value ? <LocalTime value={value} /> : "Never";
 }
 
 /** One-time reveal of a freshly minted secret, with copy-to-clipboard. */
@@ -99,9 +99,9 @@ function TokenRow({
         {revokedUsed && (
           <div className="mt-1 text-xs text-destructive">
             Used {token.revokedUseCount}× after revocation
-            {token.lastRevokedUseAt
-              ? ` — last ${formatDate(token.lastRevokedUseAt)}`
-              : ""}
+            {token.lastRevokedUseAt && (
+              <> — last {formatDate(token.lastRevokedUseAt)}</>
+            )}
             {token.lastRevokedIp ? ` from ${token.lastRevokedIp}` : ""}.
             Possible leak — check where the old value is still stored.
           </div>

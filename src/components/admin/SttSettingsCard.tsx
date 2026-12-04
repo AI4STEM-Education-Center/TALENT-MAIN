@@ -45,6 +45,7 @@ import {
   type SttPartialStability,
   type SttSettings,
 } from "@/lib/stt/types";
+import { LocalTime } from "@/components/ui/local-time";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.max(0, Math.round(ms / 1000));
@@ -57,10 +58,6 @@ function formatDuration(ms: number): string {
   const hours = Math.floor(minutes / 60);
   const remMinutes = minutes % 60;
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
-}
-
-function formatIsoTimestamp(iso: string): string {
-  return iso.replace("T", " ").slice(0, 19) + " UTC";
 }
 
 const SURFACE_LABELS: Record<string, string> = {
@@ -471,7 +468,7 @@ function SttUsageLogSection({
                       {formatDuration(u.totalDurationMs)}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
-                      {formatIsoTimestamp(u.lastUsedAt)}
+                      <LocalTime value={u.lastUsedAt} />
                     </td>
                   </tr>
                 ))
@@ -505,7 +502,7 @@ function SttUsageLogSection({
                 filteredSessions.map((s) => (
                   <tr key={s.id} className="hover:bg-muted/30">
                     <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                      {formatIsoTimestamp(s.createdAt)}
+                      <LocalTime value={s.createdAt} />
                     </td>
                     <td className="px-3 py-2">
                       <div className="font-medium">

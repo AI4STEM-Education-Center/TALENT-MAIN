@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { LocalTime } from "@/components/ui/local-time";
 
 export interface Submission {
   id: string;
@@ -153,7 +154,8 @@ export function PoolSubmissionsClient({
                             ? `${submission.quiz._count.questions} questions`
                             : `${submission.material?.totalPages ?? 0} pages`}
                           {` · Topic: ${submission.topic?.name ?? "Match source / No topic"}`}
-                          {` · ${new Date(submission.createdAt).toLocaleString("en-US", { timeZone: "UTC" })} UTC`}
+                          {" · "}
+                          <LocalTime value={submission.createdAt} />
                         </p>
                       </div>
                     </div>

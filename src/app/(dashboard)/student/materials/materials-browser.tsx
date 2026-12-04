@@ -6,9 +6,9 @@ import { ChevronRight, FileText, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatDate } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import type { StudentMaterial } from "@/lib/student-content";
+import { LocalTime } from "@/components/ui/local-time";
 
 const ALL_CLASSES = "__all__";
 
@@ -142,7 +142,10 @@ export function MaterialsBrowser({ materials }: MaterialsBrowserProps) {
                     <span>
                       {(material.sizeBytes / BYTES_PER_MB).toFixed(2)} MB
                     </span>
-                    <span>Shared {formatDate(material.createdAt)}</span>
+                    <span>
+                      Shared{" "}
+                      <LocalTime value={material.createdAt} format="date" />
+                    </span>
                   </span>
                 </span>
                 <ChevronRight

@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { LocalTime } from "@/components/ui/local-time";
+import { formatTimestamp } from "@/lib/format-date";
 
 // Hand-rolled SVG time-series chart for the admin resource monitor. The app
 // ships no charting library, and one line chart with a crosshair is far less
@@ -86,11 +88,7 @@ function formatClock(t: number, spanMs: number): string {
     // react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- called only from the client-polled chart, which renders no samples during SSR
     return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
-  // react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- called only from the client-polled chart, which renders no samples during SSR
-  return d.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatTimestamp(d, { hour: "2-digit", minute: "2-digit" });
 }
 
 export function ResourceChart({
@@ -379,8 +377,7 @@ export function ResourceChart({
             }}
           >
             <p className="text-[10px] text-muted-foreground mb-1">
-              {/* react-doctor-disable-next-line react-doctor/no-locale-format-in-render -- activeStamp comes from client-polled samples and hover state, neither of which exists during SSR */}
-              {new Date(activeStamp).toLocaleString()}
+              <LocalTime value={activeStamp} format="dateTimeMedium" />
             </p>
             {series.map((s) => {
               const value = lookup.get(s.id)?.get(activeStamp);
