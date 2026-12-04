@@ -53,6 +53,8 @@ import {
   type SurveyPeriod,
   type SurveyRole,
 } from "@/lib/survey";
+import { LocalTime } from "@/components/ui/local-time";
+import { formatTimestamp } from "@/lib/format-date";
 
 type Draft = {
   replyTo: string;
@@ -390,7 +392,7 @@ export function ResearchEmailComposer({ kind }: { kind: ResearchEmailKind }) {
     const ok = await confirm({
       title: when ? "Schedule this email?" : "Send this email now?",
       description: when
-        ? `It will go out on ${new Date(when).toLocaleString()} to everyone who matches the recipients at that time (${count} right now).`
+        ? `It will go out on ${formatTimestamp(when)} to everyone who matches the recipients at that time (${count} right now).`
         : `It will go to ${plural(count, "recipient")} within a minute.`,
       confirmText: when ? "Schedule" : "Send",
     });
@@ -1140,7 +1142,7 @@ function HistoryCard({
                 {campaigns.map((c) => (
                   <tr key={c.id} className="border-t align-top">
                     <td className="whitespace-nowrap p-2 text-xs">
-                      {new Date(c.scheduledAt).toLocaleString()}
+                      <LocalTime value={c.scheduledAt} />
                     </td>
                     <td className="p-2">
                       {c.subject}

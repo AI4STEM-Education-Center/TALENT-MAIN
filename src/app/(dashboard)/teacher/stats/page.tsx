@@ -4,14 +4,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { BarChart3, BookOpen, Users, ChevronRight } from "lucide-react";
-import { formatDate } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
-const fmtDate = (d: Date) =>
-  formatDate(d, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const fmtDate = (d: Date) => <LocalTime value={d} format="dateMedium" />;
 
 export default async function TeacherStatsPage() {
   const session = await auth();

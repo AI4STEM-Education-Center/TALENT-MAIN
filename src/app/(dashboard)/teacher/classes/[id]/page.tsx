@@ -21,7 +21,7 @@ import {
   ScrollText,
 } from "lucide-react";
 import MaterialTitleEdit from "./materials/material-title-edit";
-import { formatDate } from "@/lib/format-date";
+import { LocalTime } from "@/components/ui/local-time";
 
 export default async function ClassDetailPage({
   params,
@@ -377,7 +377,13 @@ export default async function ClassDetailPage({
                   <p className="text-muted-foreground mt-0.5">
                     {inv.usedCount}
                     {inv.maxUses ? `/${inv.maxUses}` : ""} uses
-                    {inv.expiresAt && ` · expires ${formatDate(inv.expiresAt)}`}
+                    {inv.expiresAt && (
+                      <>
+                        {" "}
+                        · expires{" "}
+                        <LocalTime value={inv.expiresAt} format="date" />
+                      </>
+                    )}
                   </p>
                 </div>
               ))}

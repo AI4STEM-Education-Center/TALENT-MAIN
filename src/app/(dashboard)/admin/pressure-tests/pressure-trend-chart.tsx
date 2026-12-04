@@ -1,4 +1,5 @@
 "use client";
+import { useLocalTimeFormat } from "@/components/ui/local-time";
 
 interface TrendPoint {
   id: string;
@@ -10,28 +11,10 @@ interface TrendPoint {
 const WIDTH = 900;
 const HEIGHT = 230;
 const PAD = { top: 18, right: 24, bottom: 38, left: 62 };
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
-function formatDate(value: string) {
-  const date = new Date(value);
-  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
-}
-
 export function PressureTrendChart({ points }: { points: TrendPoint[] }) {
+  const fmt = useLocalTimeFormat();
   const plotted = points
     .filter(
       (point): point is TrendPoint & { p95Ms: number } => point.p95Ms !== null,
@@ -109,7 +92,7 @@ export function PressureTrendChart({ points }: { points: TrendPoint[] }) {
                 point.status === "PASS" ? "fill-emerald-500" : "fill-red-500"
               }
             >
-              <title>{`${formatDate(point.createdAt)}: ${point.p95Ms.toFixed(1)}ms (${point.status})`}</title>
+              <title>{`${fmt(point.createdAt, "dateTimeMedium")}: ${point.p95Ms.toFixed(1)}ms (${point.status})`}</title>
             </circle>
             {(index === 0 || index === plotted.length - 1) && (
               <text
@@ -118,7 +101,7 @@ export function PressureTrendChart({ points }: { points: TrendPoint[] }) {
                 textAnchor={index === 0 ? "start" : "end"}
                 className="fill-muted-foreground text-[11px]"
               >
-                {formatDate(point.createdAt)}
+                {fmt(point.createdAt, "monthDay")}
               </text>
             )}
           </g>

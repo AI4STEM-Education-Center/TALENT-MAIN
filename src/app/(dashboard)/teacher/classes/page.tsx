@@ -14,6 +14,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Plus, Users, BookOpen, Trash2, Loader2 } from "lucide-react";
+import { LocalTime } from "@/components/ui/local-time";
 
 interface ClassItem {
   id: string;
@@ -25,14 +26,6 @@ interface ClassItem {
     enrollments: number;
     classQuizzes: number;
   };
-}
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 export default function ClassesPage() {
@@ -147,7 +140,10 @@ export default function ClassesPage() {
                       <BookOpen className="size-3" />
                       {cls._count.classQuizzes} quizzes
                     </span>
-                    <span>Created {formatDate(cls.createdAt)}</span>
+                    <span>
+                      Created{" "}
+                      <LocalTime value={cls.createdAt} format="dateMedium" />
+                    </span>
                   </div>
                 </div>
                 <div className="flex gap-2 shrink-0">

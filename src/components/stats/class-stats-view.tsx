@@ -16,18 +16,13 @@ import { RequestConsentExportDialog } from "@/app/(dashboard)/teacher/classes/[i
 import { ExportParticipationCreditDialog } from "@/app/(dashboard)/teacher/classes/[id]/stats/export-participation-credit-dialog";
 import { ClassResearchToggle } from "@/app/(dashboard)/admin/classes/class-research-toggle";
 import { ClassAccessToggle } from "@/app/(dashboard)/admin/classes/class-access-toggle";
+import { LocalTime } from "@/components/ui/local-time";
 
 const nameKey = (firstName: string, lastName: string) =>
   `${firstName.trim().toLowerCase()}|${lastName.trim().toLowerCase()}`;
 
 const fmtDate = (d: Date | null) =>
-  d
-    ? new Date(d).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : "—";
+  d ? <LocalTime value={d} format="dateMedium" /> : "—";
 
 export async function ClassStatsView({
   params,

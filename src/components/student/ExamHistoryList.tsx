@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ChevronRight, Trophy } from "lucide-react";
+import { LocalTime } from "@/components/ui/local-time";
 
 const PASS_THRESHOLD = 60;
 
@@ -18,16 +19,6 @@ export type ExamHistoryItem = {
   /** ISO string — formatted on the client to avoid SSR/runtime mismatch. */
   completedAt: string;
 };
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 /**
  * Responsive list of past exam attempts. Each row links back to the same
@@ -91,7 +82,9 @@ export function ExamHistoryList({
                     )}
                     {/* topicName can be empty — quizzes may be ungrouped */}
                     {item.topicName && <>{item.topicName} · </>}
-                    {item.completedAt && formatDate(item.completedAt)}
+                    {item.completedAt && (
+                      <LocalTime value={item.completedAt} format="dateMedium" />
+                    )}
                     {!!item.excludedCount && (
                       <> · {item.excludedCount} previously correct left out</>
                     )}
