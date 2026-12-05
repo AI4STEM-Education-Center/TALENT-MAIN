@@ -211,6 +211,540 @@ function RecordingGroupBlock({
   );
 }
 
+function TimelineFilterBar({
+  categoryCounts,
+  selectedCategories,
+  totalAcrossAllCategories,
+  quizzes,
+  quizId,
+  fromDate,
+  toDate,
+  dateRangeInvalid,
+  searchInput,
+  appliedSearch,
+  order,
+  groupByRecording,
+  hasFilters,
+  shownCount,
+  totalMatching,
+  onClearCategories,
+  onToggleCategory,
+  onQuizChange,
+  onFromDateChange,
+  onToDateChange,
+  onSearchInputChange,
+  onApplySearch,
+  onToggleOrder,
+  onGroupByRecordingChange,
+  onClearFilters,
+}: {
+  categoryCounts: Record<TimelineCategory, number>;
+  selectedCategories: TimelineCategory[];
+  totalAcrossAllCategories: number;
+  quizzes: StudentTimelinePageResponse["quizzes"];
+  quizId: string;
+  fromDate: string;
+  toDate: string;
+  dateRangeInvalid: boolean;
+  searchInput: string;
+  appliedSearch: string;
+  order: TimelineOrder;
+  groupByRecording: boolean;
+  hasFilters: boolean;
+  shownCount: number;
+  totalMatching: number;
+  onClearCategories: () => void;
+  onToggleCategory: (cat: TimelineCategory) => void;
+  onQuizChange: (value: string) => void;
+  onFromDateChange: (value: string) => void;
+  onToDateChange: (value: string) => void;
+  onSearchInputChange: (value: string) => void;
+  onApplySearch: (value: string) => void;
+  onToggleOrder: () => void;
+  onGroupByRecordingChange: (checked: boolean) => void;
+  onClearFilters: () => void;
+}) {
+  return (
+    <Card>
+      <CardContent className="space-y-3 p-4">
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            aria-pressed={selectedCategories.length === 0}
+            onClick={onClearCategories}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+              selectedCategories.length === 0
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-background text-foreground/80 hover:bg-accent",
+            )}
+          >
+            All
+            <span className="tabular-nums opacity-75">
+              {totalAcrossAllCategories}
+            </span>
+          </button>
+          {TIMELINE_CATEGORIES.map((cat) => {
+            const count = categoryCounts[cat] ?? 0;
+            const active = selectedCategories.includes(cat);
+            if (count === 0 && !active) return null;
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onToggleCategory(cat)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-foreground/80 hover:bg-accent",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-2 rounded-full",
+                    CATEGORY_DOT_CLASSES[cat],
+                  )}
+                />
+                {TIMELINE_CATEGORY_LABELS[cat]}
+                <span className="tabular-nums opacity-75">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid gap-2.5 border-t pt-3 sm:grid-cols-2 lg:grid-cols-5">
+          {quizzes.length > 0 && (
+            <div className="space-y-1">
+              <label
+                htmlFor="timeline-quiz"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Quiz
+              </label>
+              <select
+                id="timeline-quiz"
+                value={quizId}
+                onChange={(e) => onQuizChange(e.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
+              >
+                <option value="">All quizzes</option>
+                {quizzes.map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {q.name}
+                    {q.deleted ? " (removed)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <label
+              htmlFor="timeline-from"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              From date
+            </label>
+            <Input
+              id="timeline-from"
+              type="date"
+              max={toDate || undefined}
+              value={fromDate}
+              onChange={(e) => onFromDateChange(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="timeline-to"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              To date
+            </label>
+            <Input
+              id="timeline-to"
+              type="date"
+              min={fromDate || undefined}
+              value={toDate}
+              onChange={(e) => onToDateChange(e.target.value)}
+            />
+          </div>
+
+          <form
+            className="space-y-1 lg:col-span-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onApplySearch(searchInput.trim());
+            }}
+          >
+            <label
+              htmlFor="timeline-search"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Filter timeline text
+            </label>
+            <div className="flex gap-1.5">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="timeline-search"
+                  value={searchInput}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    onSearchInputChange(next);
+                    if (!next.trim() && appliedSearch) onApplySearch("");
+                  }}
+                  placeholder="Quiz name, simulation, material, diagnosis…"
+                  className={cn("pl-8", searchInput && "pr-8")}
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    aria-label="Clear timeline search"
+                    onClick={() => {
+                      onSearchInputChange("");
+                      onApplySearch("");
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <Button type="submit" size="sm" variant="secondary">
+                Filter
+              </Button>
+            </div>
+          </form>
+        </div>
+
+        {dateRangeInvalid && (
+          <p role="alert" className="text-xs text-destructive">
+            From date must be on or before To date.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={onToggleOrder}
+            >
+              <ArrowDownUp className="size-3.5" />
+              {order === "desc" ? "Newest first" : "Oldest first (journey)"}
+            </Button>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={groupByRecording}
+                onChange={(e) => onGroupByRecordingChange(e.target.checked)}
+                className="size-3.5 rounded border"
+              />
+              <Layers className="size-3.5" />
+              Group activities by recorded session
+            </label>
+
+            {hasFilters && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={onClearFilters}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+
+          <span className="text-muted-foreground tabular-nums">
+            Showing {shownCount} of {totalMatching}{" "}
+            {totalMatching === 1 ? "event" : "events"}
+          </span>
+        </div>
+
+        {(selectedCategories.length === 0 ||
+          selectedCategories.includes("replay")) && (
+          <p className="text-[11px] text-muted-foreground">
+            Session replays are automatically retained for{" "}
+            {RECORDING_RETENTION_DAYS} days. Replay jump times (≈) are
+            approximate due to browser/server clock differences.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TimelineDaySection({
+  studentId,
+  group,
+  groupByRecording,
+  referencedRecordings,
+  onOpenInspector,
+}: {
+  studentId: string;
+  group: ReturnType<typeof groupTimelineByDay>[number];
+  groupByRecording: boolean;
+  referencedRecordings: Record<string, StudentTimelineEvent>;
+  onOpenInspector: (target: TimelineInspectorTarget) => void;
+}) {
+  const renderNodes = buildDayRenderNodes(group.events, {
+    groupByRecording,
+    collapseThreshold: 4,
+    referencedRecordings,
+  });
+
+  return (
+    <section className="space-y-3">
+      <div className="sticky top-[var(--dashboard-header-h,0px)] z-10 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/95 px-3 py-2 backdrop-blur-xs">
+        <h2
+          className="text-sm font-semibold text-foreground"
+          suppressHydrationWarning
+        >
+          {group.dayLabel}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            {group.events.length}{" "}
+            {group.events.length === 1 ? "activity" : "activities"}
+          </span>
+          {Object.entries(group.countsByCategory).map(([cat, count]) => (
+            <span key={cat} className="inline-flex items-center gap-1">
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  CATEGORY_DOT_CLASSES[cat as TimelineCategory],
+                )}
+              />
+              {TIMELINE_CATEGORY_LABELS[cat as TimelineCategory]} {count}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2.5 border-l-2 border-border pl-4 ml-2">
+        {renderNodes.map((node) => {
+          if (node.kind === "event") {
+            return (
+              <TimelineEventCard
+                key={node.event.eventKey}
+                studentId={studentId}
+                event={node.event}
+                onOpenInspector={onOpenInspector}
+              />
+            );
+          }
+          if (node.kind === "recording_group") {
+            return (
+              <RecordingGroupBlock
+                key={`rec-group:${node.recording.id}`}
+                studentId={studentId}
+                node={node}
+                onOpenInspector={onOpenInspector}
+              />
+            );
+          }
+          return (
+            <RepeatRunBlock
+              key={node.key}
+              studentId={studentId}
+              node={node}
+              onOpenInspector={onOpenInspector}
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function buildTimelineQueryString(opts: {
+  selectedCategories: TimelineCategory[];
+  quizId: string;
+  fromDate: string;
+  toDate: string;
+  appliedSearch: string;
+  order: TimelineOrder;
+  cursor?: string | null;
+}): string {
+  const sp = new URLSearchParams();
+  if (opts.selectedCategories.length > 0) {
+    sp.set("category", opts.selectedCategories.join(","));
+  }
+  if (opts.quizId) sp.set("quizId", opts.quizId);
+  const { fromIso, toIso } = localDateToRangeBounds(opts.fromDate, opts.toDate);
+  if (fromIso) sp.set("from", fromIso);
+  if (toIso) sp.set("to", toIso);
+  if (opts.appliedSearch) sp.set("q", opts.appliedSearch);
+  if (opts.order !== "desc") sp.set("order", opts.order);
+  if (opts.cursor) sp.set("cursor", opts.cursor);
+  return sp.toString();
+}
+
+function TimelineFeedBody({
+  studentId,
+  loading,
+  eventsCount,
+  hasFilters,
+  dayGroups,
+  groupByRecording,
+  referencedRecordings,
+  loadMoreError,
+  hasMore,
+  nextCursor,
+  loadingMore,
+  remainingCount,
+  onClearFilters,
+  onLoadMore,
+  onOpenInspector,
+}: {
+  studentId: string;
+  loading: boolean;
+  eventsCount: number;
+  hasFilters: boolean;
+  dayGroups: ReturnType<typeof groupTimelineByDay>;
+  groupByRecording: boolean;
+  referencedRecordings: Record<string, StudentTimelineEvent>;
+  loadMoreError: string | null;
+  hasMore: boolean;
+  nextCursor: string | null;
+  loadingMore: boolean;
+  remainingCount: number;
+  onClearFilters: () => void;
+  onLoadMore: (cursor: string) => void;
+  onOpenInspector: (target: TimelineInspectorTarget) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="space-y-3" aria-busy="true">
+        {[1, 2, 3, 4].map((n) => (
+          <div
+            key={n}
+            className="h-24 animate-pulse rounded-lg border bg-muted/40"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (eventsCount === 0) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center space-y-2">
+          <p className="text-sm font-medium">
+            {hasFilters
+              ? "No timeline events match these filters."
+              : "No recorded activity for this student yet."}
+          </p>
+          {hasFilters && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClearFilters}
+            >
+              Clear filters
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {dayGroups.map((group) => (
+        <TimelineDaySection
+          key={group.dayKey}
+          studentId={studentId}
+          group={group}
+          groupByRecording={groupByRecording}
+          referencedRecordings={referencedRecordings}
+          onOpenInspector={onOpenInspector}
+        />
+      ))}
+
+      {loadMoreError && nextCursor && (
+        <div
+          role="alert"
+          className="flex items-center justify-center gap-2 text-sm text-destructive"
+        >
+          <span>{loadMoreError}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onLoadMore(nextCursor)}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {hasMore && nextCursor && (
+        <div className="flex justify-center pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loadingMore}
+            onClick={() => onLoadMore(nextCursor)}
+          >
+            {loadingMore ? (
+              <>
+                <Loader2 className="size-4 animate-spin" /> Loading older
+                events…
+              </>
+            ) : (
+              `Load more (${remainingCount} remaining)`
+            )}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TimelineInspectorOverlays({
+  inspector,
+  onClose,
+}: {
+  inspector: TimelineInspectorTarget | null;
+  onClose: () => void;
+}) {
+  if (!inspector) return null;
+  if (inspector.kind === "replay") {
+    return (
+      <ReplayModal
+        recordingId={inspector.recordingId}
+        targetTimestampMs={inspector.targetTimestampMs}
+        onClose={onClose}
+      />
+    );
+  }
+  if (inspector.kind === "coach") {
+    return (
+      <CoachReviewDetailDrawer
+        sessionId={inspector.sessionId}
+        apiBasePath="/api/admin/coach-reviews"
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <TranscriptDialog
+      conversationId={inspector.conversationId}
+      onClose={onClose}
+    />
+  );
+}
+
 export function StudentTimelineClient({
   studentId,
   initialPage,
@@ -264,20 +798,16 @@ export function StudentTimelineClient({
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate);
 
   const buildQuery = useCallback(
-    (cursor?: string | null) => {
-      const sp = new URLSearchParams();
-      if (selectedCategories.length > 0) {
-        sp.set("category", selectedCategories.join(","));
-      }
-      if (quizId) sp.set("quizId", quizId);
-      const { fromIso, toIso } = localDateToRangeBounds(fromDate, toDate);
-      if (fromIso) sp.set("from", fromIso);
-      if (toIso) sp.set("to", toIso);
-      if (appliedSearch) sp.set("q", appliedSearch);
-      if (order !== "desc") sp.set("order", order);
-      if (cursor) sp.set("cursor", cursor);
-      return sp.toString();
-    },
+    (cursor?: string | null) =>
+      buildTimelineQueryString({
+        selectedCategories,
+        quizId,
+        fromDate,
+        toDate,
+        appliedSearch,
+        order,
+        cursor,
+      }),
     [selectedCategories, quizId, fromDate, toDate, appliedSearch, order],
   );
 
@@ -288,13 +818,12 @@ export function StudentTimelineClient({
       abortRef.current = controller;
       const reqId = ++requestSeqRef.current;
 
+      setLoadMoreError(null);
       if (mode === "replace") {
         setLoading(true);
         setError(null);
-        setLoadMoreError(null);
       } else {
         setLoadingMore(true);
-        setLoadMoreError(null);
       }
 
       try {
@@ -325,8 +854,10 @@ export function StudentTimelineClient({
         } else {
           setEvents((prev) => {
             const seen = new Set(prev.map((e) => e.eventKey));
-            const appended = data.events.filter((e) => !seen.has(e.eventKey));
-            return [...prev, ...appended];
+            return [
+              ...prev,
+              ...data.events.filter((e) => !seen.has(e.eventKey)),
+            ];
           });
           setReferencedRecordings((prev) => ({
             ...prev,
@@ -425,228 +956,36 @@ export function StudentTimelineClient({
 
   return (
     <div className="space-y-4">
-      {/* Timeline toolbar */}
-      <Card>
-        <CardContent className="space-y-3 p-4">
-          {/* Category chips */}
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              aria-pressed={selectedCategories.length === 0}
-              onClick={() => setSelectedCategories([])}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                selectedCategories.length === 0
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-background text-foreground/80 hover:bg-accent",
-              )}
-            >
-              All
-              <span className="tabular-nums opacity-75">
-                {totalAcrossAllCategories}
-              </span>
-            </button>
-            {TIMELINE_CATEGORIES.map((cat) => {
-              const count = categoryCounts[cat] ?? 0;
-              const active = selectedCategories.includes(cat);
-              if (count === 0 && !active) return null;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleCategory(cat)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                    active
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-background text-foreground/80 hover:bg-accent",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      CATEGORY_DOT_CLASSES[cat],
-                    )}
-                  />
-                  {TIMELINE_CATEGORY_LABELS[cat]}
-                  <span className="tabular-nums opacity-75">{count}</span>
-                </button>
-              );
-            })}
-          </div>
+      <TimelineFilterBar
+        categoryCounts={categoryCounts}
+        selectedCategories={selectedCategories}
+        totalAcrossAllCategories={totalAcrossAllCategories}
+        quizzes={quizzes}
+        quizId={quizId}
+        fromDate={fromDate}
+        toDate={toDate}
+        dateRangeInvalid={dateRangeInvalid}
+        searchInput={searchInput}
+        appliedSearch={appliedSearch}
+        order={order}
+        groupByRecording={groupByRecording}
+        hasFilters={hasFilters}
+        shownCount={events.length}
+        totalMatching={totalMatching}
+        onClearCategories={() => setSelectedCategories([])}
+        onToggleCategory={toggleCategory}
+        onQuizChange={setQuizId}
+        onFromDateChange={setFromDate}
+        onToDateChange={setToDate}
+        onSearchInputChange={setSearchInput}
+        onApplySearch={setAppliedSearch}
+        onToggleOrder={() =>
+          setOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+        }
+        onGroupByRecordingChange={setGroupByRecording}
+        onClearFilters={clearFilters}
+      />
 
-          {/* Filter inputs */}
-          <div className="grid gap-2.5 border-t pt-3 sm:grid-cols-2 lg:grid-cols-5">
-            {quizzes.length > 0 && (
-              <div className="space-y-1">
-                <label
-                  htmlFor="timeline-quiz"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Quiz
-                </label>
-                <select
-                  id="timeline-quiz"
-                  value={quizId}
-                  onChange={(e) => setQuizId(e.target.value)}
-                  className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
-                >
-                  <option value="">All quizzes</option>
-                  {quizzes.map((q) => (
-                    <option key={q.id} value={q.id}>
-                      {q.name}
-                      {q.deleted ? " (removed)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label
-                htmlFor="timeline-from"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                From date
-              </label>
-              <Input
-                id="timeline-from"
-                type="date"
-                max={toDate || undefined}
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="timeline-to"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                To date
-              </label>
-              <Input
-                id="timeline-to"
-                type="date"
-                min={fromDate || undefined}
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-              />
-            </div>
-
-            <form
-              className="space-y-1 lg:col-span-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setAppliedSearch(searchInput.trim());
-              }}
-            >
-              <label
-                htmlFor="timeline-search"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Filter timeline text
-              </label>
-              <div className="flex gap-1.5">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="timeline-search"
-                    value={searchInput}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setSearchInput(next);
-                      if (!next.trim() && appliedSearch) setAppliedSearch("");
-                    }}
-                    placeholder="Quiz name, simulation, material, diagnosis…"
-                    className={cn("pl-8", searchInput && "pr-8")}
-                  />
-                  {searchInput && (
-                    <button
-                      type="button"
-                      aria-label="Clear timeline search"
-                      onClick={() => {
-                        setSearchInput("");
-                        setAppliedSearch("");
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-                <Button type="submit" size="sm" variant="secondary">
-                  Filter
-                </Button>
-              </div>
-            </form>
-          </div>
-
-          {dateRangeInvalid && (
-            <p role="alert" className="text-xs text-destructive">
-              From date must be on or before To date.
-            </p>
-          )}
-
-          {/* Display toggles */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs"
-                onClick={() =>
-                  setOrder((prev) => (prev === "desc" ? "asc" : "desc"))
-                }
-              >
-                <ArrowDownUp className="size-3.5" />
-                {order === "desc" ? "Newest first" : "Oldest first (journey)"}
-              </Button>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={groupByRecording}
-                  onChange={(e) => setGroupByRecording(e.target.checked)}
-                  className="size-3.5 rounded border"
-                />
-                <Layers className="size-3.5" />
-                Group activities by recorded session
-              </label>
-
-              {hasFilters && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs"
-                  onClick={clearFilters}
-                >
-                  Clear filters
-                </Button>
-              )}
-            </div>
-
-            <span className="text-muted-foreground tabular-nums">
-              Showing {events.length} of {totalMatching}{" "}
-              {totalMatching === 1 ? "event" : "events"}
-            </span>
-          </div>
-
-          {(selectedCategories.length === 0 ||
-            selectedCategories.includes("replay")) && (
-            <p className="text-[11px] text-muted-foreground">
-              Session replays are automatically retained for{" "}
-              {RECORDING_RETENTION_DAYS} days. Replay jump times (≈) are
-              approximate due to browser/server clock differences.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Error banner */}
       {error && (
         <div
           role="alert"
@@ -664,177 +1003,28 @@ export function StudentTimelineClient({
         </div>
       )}
 
-      {/* Loading skeleton */}
-      {loading ? (
-        <div className="space-y-3" aria-busy="true">
-          {[1, 2, 3, 4].map((n) => (
-            <div
-              key={n}
-              className="h-24 animate-pulse rounded-lg border bg-muted/40"
-            />
-          ))}
-        </div>
-      ) : events.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center space-y-2">
-            <p className="text-sm font-medium">
-              {hasFilters
-                ? "No timeline events match these filters."
-                : "No recorded activity for this student yet."}
-            </p>
-            {hasFilters && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={clearFilters}
-              >
-                Clear filters
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-6">
-          {dayGroups.map((group) => {
-            const renderNodes = buildDayRenderNodes(group.events, {
-              groupByRecording,
-              collapseThreshold: 4,
-              referencedRecordings,
-            });
-            return (
-              <section key={group.dayKey} className="space-y-3">
-                <div className="sticky top-[var(--dashboard-header-h,0px)] z-10 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/95 px-3 py-2 backdrop-blur-xs">
-                  <h2
-                    className="text-sm font-semibold text-foreground"
-                    suppressHydrationWarning
-                  >
-                    {group.dayLabel}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span>
-                      {group.events.length}{" "}
-                      {group.events.length === 1 ? "activity" : "activities"}
-                    </span>
-                    {Object.entries(group.countsByCategory).map(
-                      ([cat, count]) => (
-                        <span
-                          key={cat}
-                          className="inline-flex items-center gap-1"
-                        >
-                          <span
-                            className={cn(
-                              "size-1.5 rounded-full",
-                              CATEGORY_DOT_CLASSES[cat as TimelineCategory],
-                            )}
-                          />
-                          {TIMELINE_CATEGORY_LABELS[cat as TimelineCategory]}{" "}
-                          {count}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                </div>
+      <TimelineFeedBody
+        studentId={studentId}
+        loading={loading}
+        eventsCount={events.length}
+        hasFilters={hasFilters}
+        dayGroups={dayGroups}
+        groupByRecording={groupByRecording}
+        referencedRecordings={referencedRecordings}
+        loadMoreError={loadMoreError}
+        hasMore={hasMore}
+        nextCursor={nextCursor}
+        loadingMore={loadingMore}
+        remainingCount={totalMatching - events.length}
+        onClearFilters={clearFilters}
+        onLoadMore={(cursor) => void fetchTimeline("append", cursor)}
+        onOpenInspector={setInspector}
+      />
 
-                <div className="space-y-2.5 border-l-2 border-border pl-4 ml-2">
-                  {renderNodes.map((node) => {
-                    if (node.kind === "event") {
-                      return (
-                        <TimelineEventCard
-                          key={node.event.eventKey}
-                          studentId={studentId}
-                          event={node.event}
-                          onOpenInspector={setInspector}
-                        />
-                      );
-                    }
-                    if (node.kind === "recording_group") {
-                      return (
-                        <RecordingGroupBlock
-                          key={`rec-group:${node.recording.id}`}
-                          studentId={studentId}
-                          node={node}
-                          onOpenInspector={setInspector}
-                        />
-                      );
-                    }
-                    return (
-                      <RepeatRunBlock
-                        key={node.key}
-                        studentId={studentId}
-                        node={node}
-                        onOpenInspector={setInspector}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
-
-          {/* Load more */}
-          {loadMoreError && (
-            <div
-              role="alert"
-              className="flex items-center justify-center gap-2 text-sm text-destructive"
-            >
-              <span>{loadMoreError}</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void fetchTimeline("append", nextCursor)}
-              >
-                Retry
-              </Button>
-            </div>
-          )}
-
-          {hasMore && nextCursor && (
-            <div className="flex justify-center pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={loadingMore}
-                onClick={() => void fetchTimeline("append", nextCursor)}
-              >
-                {loadingMore ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" /> Loading older
-                    events…
-                  </>
-                ) : (
-                  `Load more (${totalMatching - events.length} remaining)`
-                )}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Conditionally mounted single inspector overlay */}
-      {inspector?.kind === "replay" && (
-        <ReplayModal
-          recordingId={inspector.recordingId}
-          targetTimestampMs={inspector.targetTimestampMs}
-          onClose={() => setInspector(null)}
-        />
-      )}
-
-      {inspector?.kind === "coach" && (
-        <CoachReviewDetailDrawer
-          sessionId={inspector.sessionId}
-          apiBasePath="/api/admin/coach-reviews"
-          onClose={() => setInspector(null)}
-        />
-      )}
-
-      {inspector?.kind === "transcript" && (
-        <TranscriptDialog
-          conversationId={inspector.conversationId}
-          onClose={() => setInspector(null)}
-        />
-      )}
+      <TimelineInspectorOverlays
+        inspector={inspector}
+        onClose={() => setInspector(null)}
+      />
     </div>
   );
 }

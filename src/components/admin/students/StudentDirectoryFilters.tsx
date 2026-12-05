@@ -50,6 +50,304 @@ const FEATURE_ICONS: Record<StudentFeatureKey, React.ReactNode> = {
   survey: <ClipboardList className="size-3.5" />,
 };
 
+function QuizPickerSection({
+  quizzes,
+  selectedQuizIds,
+  quizMatch,
+  onToggleQuiz,
+  onMatchModeChange,
+}: {
+  quizzes: StudentDirectoryQuizOption[];
+  selectedQuizIds: string[];
+  quizMatch: MatchMode;
+  onToggleQuiz: (quizId: string) => void;
+  onMatchModeChange: (mode: MatchMode) => void;
+}) {
+  const [quizSearch, setQuizSearch] = useState("");
+  const quizById = new Map(quizzes.map((quiz) => [quiz.id, quiz]));
+  const needle = quizSearch.trim().toLowerCase();
+  const filteredQuizzes = needle
+    ? quizzes.filter(
+        (quiz) =>
+          quiz.name.toLowerCase().includes(needle) ||
+          (quiz.context?.toLowerCase().includes(needle) ?? false),
+      )
+    : quizzes;
+
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          Participated quizzes
+          {selectedQuizIds.length > 0 &&
+            ` (${selectedQuizIds.length} selected)`}
+        </span>
+        {selectedQuizIds.length >= 2 && (
+          <div
+            role="group"
+            aria-label="Quiz match mode"
+            className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs"
+          >
+            {(["any", "all"] as MatchMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={quizMatch === mode}
+                onClick={() => onMatchModeChange(mode)}
+                className={cn(
+                  "rounded px-2 py-0.5 font-medium transition-colors",
+                  quizMatch === mode
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {mode === "any" ? "Any selected" : "All selected"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selectedQuizIds.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {selectedQuizIds.map((id) => {
+            const quiz = quizById.get(id);
+            return (
+              <Badge
+                key={id}
+                variant="secondary"
+                className="gap-1 pr-1 text-xs"
+              >
+                <span>{quiz?.name ?? "Unknown quiz"}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove quiz ${quiz?.name ?? id}`}
+                  onClick={() => onToggleQuiz(id)}
+                  className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                >
+                  <X className="size-3" />
+                </button>
+              </Badge>
+            );
+          })}
+        </div>
+      )}
+
+      <details className="rounded-md border bg-background">
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+          Choose quizzes to filter by ({quizzes.length} available)
+        </summary>
+        <div className="space-y-2 border-t p-3">
+          <Input
+            value={quizSearch}
+            onChange={(e) => setQuizSearch(e.target.value)}
+            placeholder="Filter quiz list by name or class…"
+            aria-label="Filter quiz list"
+            className="h-8 text-sm"
+          />
+          {selectedQuizIds.length >= MAX_SELECTED_QUIZZES && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              Maximum of {MAX_SELECTED_QUIZZES} quizzes selected. Deselect one
+              to add another.
+            </p>
+          )}
+          <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+            {filteredQuizzes.length === 0 ? (
+              <p className="py-2 text-xs text-muted-foreground">
+                No quizzes match &ldquo;{quizSearch}&rdquo;.
+              </p>
+            ) : (
+              filteredQuizzes.map((quiz) => {
+                const checked = selectedQuizIds.includes(quiz.id);
+                const disabled =
+                  !checked && selectedQuizIds.length >= MAX_SELECTED_QUIZZES;
+                return (
+                  <label
+                    key={quiz.id}
+                    className={cn(
+                      "flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50",
+                      disabled && "cursor-not-allowed opacity-50",
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={() => onToggleQuiz(quiz.id)}
+                        className="size-4 rounded border"
+                      />
+                      <span className="truncate font-medium">{quiz.name}</span>
+                      {quiz.context && (
+                        <span className="truncate text-xs text-muted-foreground">
+                          · {quiz.context}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {quiz.participantCount}{" "}
+                      {quiz.participantCount === 1 ? "student" : "students"}
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function FeatureFilterSection({
+  features,
+  featureMatch,
+  onToggleFeature,
+  onMatchModeChange,
+}: {
+  features: StudentFeatureKey[];
+  featureMatch: MatchMode;
+  onToggleFeature: (feature: StudentFeatureKey) => void;
+  onMatchModeChange: (mode: MatchMode) => void;
+}) {
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="text-xs font-medium text-muted-foreground">
+            Used features
+          </span>
+          <span className="ml-2 text-xs text-muted-foreground/80">
+            (Simulation, material, and replay filters match recorded,
+            consent-gated activity.)
+          </span>
+        </div>
+        {features.length >= 2 && (
+          <div
+            role="group"
+            aria-label="Feature match mode"
+            className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs"
+          >
+            {(["all", "any"] as MatchMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={featureMatch === mode}
+                onClick={() => onMatchModeChange(mode)}
+                className={cn(
+                  "rounded px-2 py-0.5 font-medium transition-colors",
+                  featureMatch === mode
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {mode === "all" ? "Used all" : "Used any"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {STUDENT_FEATURES.map((feature) => {
+          const active = features.includes(feature);
+          return (
+            <button
+              key={feature}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onToggleFeature(feature)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                active
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-foreground/80 hover:bg-accent",
+              )}
+            >
+              {FEATURE_ICONS[feature]}
+              {STUDENT_FEATURE_LABELS[feature]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function IdentifierLookupForm({
+  onFound,
+}: {
+  onFound: (studentId: string) => void;
+}) {
+  const [lookupInput, setLookupInput] = useState("");
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupBusy, setLookupBusy] = useState(false);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const identifier = lookupInput.trim();
+    if (!identifier) return;
+    setLookupError(null);
+    setLookupBusy(true);
+    try {
+      const res = await fetch("/api/admin/students/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setLookupError(err?.error ?? "No matching student found.");
+        return;
+      }
+      const match = (await res.json()) as { studentId: string };
+      onFound(match.studentId);
+    } catch {
+      setLookupError("Could not complete lookup. Please try again.");
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      <label htmlFor="student-id-lookup" className="sr-only">
+        Jump directly by UGA 811 ID or study code
+      </label>
+      <div className="relative">
+        <KeyRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id="student-id-lookup"
+          value={lookupInput}
+          onChange={(e) => {
+            setLookupInput(e.target.value);
+            if (lookupError) setLookupError(null);
+          }}
+          placeholder="Jump by 811 ID or Study Code…"
+          className="h-8 w-56 pl-8 text-xs"
+        />
+      </div>
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        disabled={lookupBusy || !lookupInput.trim()}
+      >
+        {lookupBusy ? "Finding…" : "Jump"}
+      </Button>
+      {lookupError && (
+        <span role="alert" className="text-xs text-destructive">
+          {lookupError}
+        </span>
+      )}
+    </form>
+  );
+}
+
 export function StudentDirectoryFilters({
   params,
   classes,
@@ -69,11 +367,6 @@ export function StudentDirectoryFilters({
     setPrevParamsQ(params.q);
     setQ(params.q);
   }
-
-  const [quizSearch, setQuizSearch] = useState("");
-  const [lookupInput, setLookupInput] = useState("");
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [lookupBusy, setLookupBusy] = useState(false);
 
   const navigate = (next: Partial<StudentDirectoryParams>) => {
     const merged: StudentDirectoryParams = {
@@ -107,45 +400,6 @@ export function StudentDirectoryFilters({
     });
   };
 
-  const handleIdentifierLookup = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const identifier = lookupInput.trim();
-    if (!identifier) return;
-    setLookupError(null);
-    setLookupBusy(true);
-    try {
-      const res = await fetch("/api/admin/students/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier }),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        setLookupError(err?.error ?? "No matching student found.");
-        return;
-      }
-      const match = (await res.json()) as { studentId: string };
-      router.push(`/admin/students/${match.studentId}`);
-    } catch {
-      setLookupError("Could not complete lookup. Please try again.");
-    } finally {
-      setLookupBusy(false);
-    }
-  };
-
-  const quizById = new Map(quizzes.map((quiz) => [quiz.id, quiz]));
-  const filteredQuizzes = quizSearch.trim()
-    ? quizzes.filter((quiz) => {
-        const needle = quizSearch.trim().toLowerCase();
-        return (
-          quiz.name.toLowerCase().includes(needle) ||
-          (quiz.context?.toLowerCase().includes(needle) ?? false)
-        );
-      })
-    : quizzes;
-
   const hasActiveFilters = Boolean(
     optimistic.q ||
     optimistic.classId ||
@@ -163,7 +417,6 @@ export function StudentDirectoryFilters({
         isPending && "opacity-70",
       )}
     >
-      {/* Row 1: Search, Class, Consent, Sort */}
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
         <form
           className="space-y-1"
@@ -280,194 +533,21 @@ export function StudentDirectoryFilters({
         </div>
       </div>
 
-      {/* Row 2: Participated Quiz multi-select */}
-      <div className="space-y-2 border-t pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            Participated quizzes
-            {optimistic.quizIds.length > 0 &&
-              ` (${optimistic.quizIds.length} selected)`}
-          </span>
-          {optimistic.quizIds.length >= 2 && (
-            <div
-              role="group"
-              aria-label="Quiz match mode"
-              className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs"
-            >
-              {(["any", "all"] as MatchMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={optimistic.quizMatch === mode}
-                  onClick={() => navigate({ quizMatch: mode })}
-                  className={cn(
-                    "rounded px-2 py-0.5 font-medium transition-colors",
-                    optimistic.quizMatch === mode
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {mode === "any" ? "Any selected" : "All selected"}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      <QuizPickerSection
+        quizzes={quizzes}
+        selectedQuizIds={optimistic.quizIds}
+        quizMatch={optimistic.quizMatch}
+        onToggleQuiz={toggleQuiz}
+        onMatchModeChange={(mode) => navigate({ quizMatch: mode })}
+      />
 
-        {optimistic.quizIds.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {optimistic.quizIds.map((id) => {
-              const quiz = quizById.get(id);
-              return (
-                <Badge
-                  key={id}
-                  variant="secondary"
-                  className="gap-1 pr-1 text-xs"
-                >
-                  <span>{quiz?.name ?? "Unknown quiz"}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove quiz ${quiz?.name ?? id}`}
-                    onClick={() => toggleQuiz(id)}
-                    className="rounded-full p-0.5 hover:bg-muted-foreground/20"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </Badge>
-              );
-            })}
-          </div>
-        )}
+      <FeatureFilterSection
+        features={optimistic.features}
+        featureMatch={optimistic.featureMatch}
+        onToggleFeature={toggleFeature}
+        onMatchModeChange={(mode) => navigate({ featureMatch: mode })}
+      />
 
-        <details className="rounded-md border bg-background">
-          <summary className="cursor-pointer select-none px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
-            Choose quizzes to filter by ({quizzes.length} available)
-          </summary>
-          <div className="space-y-2 border-t p-3">
-            <Input
-              value={quizSearch}
-              onChange={(e) => setQuizSearch(e.target.value)}
-              placeholder="Filter quiz list by name or class…"
-              aria-label="Filter quiz list"
-              className="h-8 text-sm"
-            />
-            {optimistic.quizIds.length >= MAX_SELECTED_QUIZZES && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                Maximum of {MAX_SELECTED_QUIZZES} quizzes selected. Deselect one
-                to add another.
-              </p>
-            )}
-            <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
-              {filteredQuizzes.length === 0 ? (
-                <p className="py-2 text-xs text-muted-foreground">
-                  No quizzes match &ldquo;{quizSearch}&rdquo;.
-                </p>
-              ) : (
-                filteredQuizzes.map((quiz) => {
-                  const checked = optimistic.quizIds.includes(quiz.id);
-                  const disabled =
-                    !checked &&
-                    optimistic.quizIds.length >= MAX_SELECTED_QUIZZES;
-                  return (
-                    <label
-                      key={quiz.id}
-                      className={cn(
-                        "flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50",
-                        disabled && "cursor-not-allowed opacity-50",
-                      )}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={disabled}
-                          onChange={() => toggleQuiz(quiz.id)}
-                          className="size-4 rounded border"
-                        />
-                        <span className="truncate font-medium">
-                          {quiz.name}
-                        </span>
-                        {quiz.context && (
-                          <span className="truncate text-xs text-muted-foreground">
-                            · {quiz.context}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {quiz.participantCount}{" "}
-                        {quiz.participantCount === 1 ? "student" : "students"}
-                      </span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </details>
-      </div>
-
-      {/* Row 3: Used Features filter chips */}
-      <div className="space-y-2 border-t pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-xs font-medium text-muted-foreground">
-              Used features
-            </span>
-            <span className="ml-2 text-xs text-muted-foreground/80">
-              (Simulation, material, and replay filters match recorded,
-              consent-gated activity.)
-            </span>
-          </div>
-          {optimistic.features.length >= 2 && (
-            <div
-              role="group"
-              aria-label="Feature match mode"
-              className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs"
-            >
-              {(["all", "any"] as MatchMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={optimistic.featureMatch === mode}
-                  onClick={() => navigate({ featureMatch: mode })}
-                  className={cn(
-                    "rounded px-2 py-0.5 font-medium transition-colors",
-                    optimistic.featureMatch === mode
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {mode === "all" ? "Used all" : "Used any"}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {STUDENT_FEATURES.map((feature) => {
-            const active = optimistic.features.includes(feature);
-            return (
-              <button
-                key={feature}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleFeature(feature)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                  active
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-background text-foreground/80 hover:bg-accent",
-                )}
-              >
-                {FEATURE_ICONS[feature]}
-                {STUDENT_FEATURE_LABELS[feature]}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Row 4: Prompt-exempt toggle, 811/Study-code direct jump, and Clear */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -512,40 +592,9 @@ export function StudentDirectoryFilters({
           )}
         </div>
 
-        <form
-          onSubmit={handleIdentifierLookup}
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          <label htmlFor="student-id-lookup" className="sr-only">
-            Jump directly by UGA 811 ID or study code
-          </label>
-          <div className="relative">
-            <KeyRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="student-id-lookup"
-              value={lookupInput}
-              onChange={(e) => {
-                setLookupInput(e.target.value);
-                if (lookupError) setLookupError(null);
-              }}
-              placeholder="Jump by 811 ID or Study Code…"
-              className="h-8 w-56 pl-8 text-xs"
-            />
-          </div>
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            disabled={lookupBusy || !lookupInput.trim()}
-          >
-            {lookupBusy ? "Finding…" : "Jump"}
-          </Button>
-          {lookupError && (
-            <span role="alert" className="text-xs text-destructive">
-              {lookupError}
-            </span>
-          )}
-        </form>
+        <IdentifierLookupForm
+          onFound={(studentId) => router.push(`/admin/students/${studentId}`)}
+        />
       </div>
     </div>
   );

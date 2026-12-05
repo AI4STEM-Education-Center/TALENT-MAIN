@@ -148,6 +148,174 @@ function FeatureBadges({ item }: { item: StudentDirectoryItem }) {
   );
 }
 
+function DesktopStudentRow({
+  item,
+  params,
+}: {
+  item: StudentDirectoryItem;
+  params: StudentDirectoryParams;
+}) {
+  return (
+    <tr className="border-b last:border-0 align-top hover:bg-muted/20">
+      <td className="sticky left-0 z-10 bg-card p-3 min-w-52">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Link
+            href={`/admin/students/${item.studentId}`}
+            className="font-medium text-primary hover:underline"
+          >
+            {item.name}
+          </Link>
+          <ConsentBadge
+            status={item.consentStatus}
+            supersededAgree={item.consentSupersededAgree}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground truncate max-w-60">
+          {item.email}
+        </p>
+        <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] font-mono text-muted-foreground">
+          {item.ugaId && <span>811: {item.ugaId}</span>}
+          {item.ugaIdAmbiguous && (
+            <span title="Multiple roster IDs matched">811: ambiguous</span>
+          )}
+          {item.studyCode && <span>{item.studyCode}</span>}
+        </div>
+      </td>
+
+      <td className="p-3 min-w-36">
+        {item.classes.length === 0 ? (
+          <span className="text-xs text-muted-foreground">None</span>
+        ) : (
+          <div className="flex flex-wrap gap-1">
+            {item.classes.map((cls) => (
+              <Badge
+                key={cls.id}
+                variant="outline"
+                className="text-[11px] font-normal"
+              >
+                {cls.name}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </td>
+
+      <td className="p-3 min-w-44">
+        {item.participatedQuizCount === 0 ? (
+          <span className="text-xs text-muted-foreground">None yet</span>
+        ) : (
+          <div className="flex flex-wrap gap-1">
+            {item.participatedQuizzes.map((quiz) => {
+              const matched = params.quizIds.includes(quiz.id);
+              const atQuizLimit =
+                !matched && params.quizIds.length >= MAX_SELECTED_QUIZZES;
+              if (atQuizLimit) {
+                return (
+                  <span
+                    key={quiz.id}
+                    title={`Maximum of ${MAX_SELECTED_QUIZZES} quiz filters reached`}
+                    className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground/70"
+                  >
+                    {quiz.name}
+                  </span>
+                );
+              }
+              return (
+                <Link
+                  key={quiz.id}
+                  href={addQuizHref(params, quiz.id)}
+                  title={`Filter by quiz: ${quiz.name}`}
+                  className={
+                    matched
+                      ? "rounded border border-primary/50 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
+                      : "rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }
+                >
+                  {quiz.name}
+                </Link>
+              );
+            })}
+            {item.participatedQuizCount > item.participatedQuizzes.length && (
+              <span className="px-1 py-0.5 text-[11px] text-muted-foreground">
+                +{item.participatedQuizCount - item.participatedQuizzes.length}{" "}
+                more
+              </span>
+            )}
+          </div>
+        )}
+      </td>
+
+      <td className="p-3 min-w-56">
+        <FeatureBadges item={item} />
+      </td>
+
+      <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">
+        {item.lastActiveAt ? <LocalTime value={item.lastActiveAt} /> : "—"}
+      </td>
+
+      <td className="p-3 text-right whitespace-nowrap">
+        <Button size="sm" variant="outline" asChild>
+          <Link href={`/admin/students/${item.studentId}`}>
+            Timeline <ChevronRight className="size-3.5" />
+          </Link>
+        </Button>
+      </td>
+    </tr>
+  );
+}
+
+function MobileStudentCard({ item }: { item: StudentDirectoryItem }) {
+  return (
+    <Card>
+      <CardContent className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href={`/admin/students/${item.studentId}`}
+                className="font-semibold text-primary hover:underline"
+              >
+                {item.name}
+              </Link>
+              <ConsentBadge
+                status={item.consentStatus}
+                supersededAgree={item.consentSupersededAgree}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground truncate">
+              {item.email}
+            </p>
+            {(item.ugaId || item.studyCode) && (
+              <p className="text-[11px] font-mono text-muted-foreground">
+                {[item.ugaId ? `811: ${item.ugaId}` : null, item.studyCode]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+          </div>
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/admin/students/${item.studentId}`}>Timeline</Link>
+          </Button>
+        </div>
+        {item.classes.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {item.classes.map((cls) => (
+              <Badge key={cls.id} variant="outline" className="text-[11px]">
+                {cls.name}
+              </Badge>
+            ))}
+          </div>
+        )}
+        <FeatureBadges item={item} />
+        <p className="text-xs text-muted-foreground">
+          Last active:{" "}
+          {item.lastActiveAt ? <LocalTime value={item.lastActiveAt} /> : "—"}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function StudentDirectoryTable({
   items,
   total,
@@ -220,7 +388,6 @@ export function StudentDirectoryTable({
         · page {page} of {totalPages}
       </p>
 
-      {/* Desktop table */}
       <Card className="hidden md:block">
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full text-sm">
@@ -240,201 +407,23 @@ export function StudentDirectoryTable({
             </thead>
             <tbody>
               {items.map((item) => (
-                <tr
+                <DesktopStudentRow
                   key={item.studentId}
-                  className="border-b last:border-0 align-top hover:bg-muted/20"
-                >
-                  <td className="sticky left-0 z-10 bg-card p-3 min-w-52">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Link
-                        href={`/admin/students/${item.studentId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {item.name}
-                      </Link>
-                      <ConsentBadge
-                        status={item.consentStatus}
-                        supersededAgree={item.consentSupersededAgree}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate max-w-60">
-                      {item.email}
-                    </p>
-                    <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] font-mono text-muted-foreground">
-                      {item.ugaId && <span>811: {item.ugaId}</span>}
-                      {item.ugaIdAmbiguous && (
-                        <span title="Multiple roster IDs matched">
-                          811: ambiguous
-                        </span>
-                      )}
-                      {item.studyCode && <span>{item.studyCode}</span>}
-                    </div>
-                  </td>
-
-                  <td className="p-3 min-w-36">
-                    {item.classes.length === 0 ? (
-                      <span className="text-xs text-muted-foreground">
-                        None
-                      </span>
-                    ) : (
-                      <div className="flex flex-wrap gap-1">
-                        {item.classes.map((cls) => (
-                          <Badge
-                            key={cls.id}
-                            variant="outline"
-                            className="text-[11px] font-normal"
-                          >
-                            {cls.name}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="p-3 min-w-44">
-                    {item.participatedQuizCount === 0 ? (
-                      <span className="text-xs text-muted-foreground">
-                        None yet
-                      </span>
-                    ) : (
-                      <div className="flex flex-wrap gap-1">
-                        {item.participatedQuizzes.map((quiz) => {
-                          const matched = params.quizIds.includes(quiz.id);
-                          const atQuizLimit =
-                            !matched &&
-                            params.quizIds.length >= MAX_SELECTED_QUIZZES;
-                          if (atQuizLimit) {
-                            return (
-                              <span
-                                key={quiz.id}
-                                title={`Maximum of ${MAX_SELECTED_QUIZZES} quiz filters reached`}
-                                className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground/70"
-                              >
-                                {quiz.name}
-                              </span>
-                            );
-                          }
-                          return (
-                            <Link
-                              key={quiz.id}
-                              href={addQuizHref(params, quiz.id)}
-                              title={`Filter by quiz: ${quiz.name}`}
-                              className={
-                                matched
-                                  ? "rounded border border-primary/50 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
-                                  : "rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                              }
-                            >
-                              {quiz.name}
-                            </Link>
-                          );
-                        })}
-                        {item.participatedQuizCount >
-                          item.participatedQuizzes.length && (
-                          <span className="px-1 py-0.5 text-[11px] text-muted-foreground">
-                            +
-                            {item.participatedQuizCount -
-                              item.participatedQuizzes.length}{" "}
-                            more
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="p-3 min-w-56">
-                    <FeatureBadges item={item} />
-                  </td>
-
-                  <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">
-                    {item.lastActiveAt ? (
-                      <LocalTime value={item.lastActiveAt} />
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-
-                  <td className="p-3 text-right whitespace-nowrap">
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href={`/admin/students/${item.studentId}`}>
-                        Timeline <ChevronRight className="size-3.5" />
-                      </Link>
-                    </Button>
-                  </td>
-                </tr>
+                  item={item}
+                  params={params}
+                />
               ))}
             </tbody>
           </table>
         </CardContent>
       </Card>
 
-      {/* Mobile stacked cards */}
       <div className="space-y-3 md:hidden">
         {items.map((item) => (
-          <Card key={item.studentId}>
-            <CardContent className="space-y-3 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link
-                      href={`/admin/students/${item.studentId}`}
-                      className="font-semibold text-primary hover:underline"
-                    >
-                      {item.name}
-                    </Link>
-                    <ConsentBadge
-                      status={item.consentStatus}
-                      supersededAgree={item.consentSupersededAgree}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {item.email}
-                  </p>
-                  {(item.ugaId || item.studyCode) && (
-                    <p className="text-[11px] font-mono text-muted-foreground">
-                      {[
-                        item.ugaId ? `811: ${item.ugaId}` : null,
-                        item.studyCode,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  )}
-                </div>
-                <Button size="sm" variant="outline" asChild>
-                  <Link href={`/admin/students/${item.studentId}`}>
-                    Timeline
-                  </Link>
-                </Button>
-              </div>
-              {item.classes.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {item.classes.map((cls) => (
-                    <Badge
-                      key={cls.id}
-                      variant="outline"
-                      className="text-[11px]"
-                    >
-                      {cls.name}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-              <FeatureBadges item={item} />
-              <p className="text-xs text-muted-foreground">
-                Last active:{" "}
-                {item.lastActiveAt ? (
-                  <LocalTime value={item.lastActiveAt} />
-                ) : (
-                  "—"
-                )}
-              </p>
-            </CardContent>
-          </Card>
+          <MobileStudentCard key={item.studentId} item={item} />
         ))}
       </div>
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <nav
           aria-label="Student directory pagination"

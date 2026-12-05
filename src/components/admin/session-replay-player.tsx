@@ -69,6 +69,7 @@ export function SessionReplayPlayer({
   // Fetch every chunk in order; a long session is many small requests rather
   // than one huge response. AbortController cancels in-flight fetches on unmount.
   useEffect(() => {
+    let cancelled = false;
     const controller = new AbortController();
     (async () => {
       const all: ReplayEvent[] = [];
@@ -81,17 +82,18 @@ export function SessionReplayPlayer({
         if (!res.ok) throw new Error(`Chunk ${seq} failed to load.`);
         const body = (await res.json()) as { events: ReplayEvent[] };
         all.push(...body.events);
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         setLoaded(i + 1);
       }
       all.sort((a, b) => a.timestamp - b.timestamp);
-      if (!controller.signal.aborted) setEvents(all);
+      if (!cancelled) setEvents(all);
     })().catch((err: unknown) => {
-      if (!controller.signal.aborted) {
+      if (!cancelled) {
         setError(err instanceof Error ? err.message : "Failed to load.");
       }
     });
     return () => {
+      cancelled = true;
       controller.abort();
     };
   }, [recordingId, chunkSeqs]);

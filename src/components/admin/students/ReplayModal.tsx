@@ -44,6 +44,7 @@ export function ReplayModal({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -59,7 +60,7 @@ export function ReplayModal({
           },
         );
         if (res.status === 404) {
-          if (!controller.signal.aborted) {
+          if (!cancelled) {
             setError(
               "This recording is no longer available (it may have expired or been deleted).",
             );
@@ -70,9 +71,9 @@ export function ReplayModal({
           throw new Error("Could not load recording metadata.");
         }
         const body = (await res.json()) as RecordingMeta;
-        if (!controller.signal.aborted) setMeta(body);
+        if (!cancelled) setMeta(body);
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setError(
             err instanceof Error
               ? err.message
@@ -81,11 +82,12 @@ export function ReplayModal({
         }
       } finally {
         // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- aborted request must not clear successor loading state
-        if (!controller.signal.aborted) setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
 
     return () => {
+      cancelled = true;
       controller.abort();
     };
   }, [recordingId]);

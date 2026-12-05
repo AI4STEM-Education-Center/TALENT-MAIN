@@ -92,11 +92,15 @@ export type SessionRecordingListRow = {
   };
 };
 
-function epochMs(col: string): Prisma.Sql {
-  return Prisma.raw(
-    `CAST(ROUND(CASE WHEN typeof(${col}) IN ('integer', 'real') THEN ${col} ELSE unixepoch(${col}, 'subsec') * 1000.0 END) AS INTEGER)`,
-  );
-}
+const EPOCH_MS = {
+  recStart: Prisma.sql`CAST(ROUND(CASE WHEN typeof(r.startedAt) IN ('integer', 'real') THEN r.startedAt ELSE unixepoch(r.startedAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  recEnd: Prisma.sql`CAST(ROUND(CASE WHEN typeof(r.lastEventAt) IN ('integer', 'real') THEN r.lastEventAt ELSE unixepoch(r.lastEventAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  erEnd: Prisma.sql`CAST(ROUND(CASE WHEN typeof(er.completedAt) IN ('integer', 'real') THEN er.completedAt ELSE unixepoch(er.completedAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  coachStart: Prisma.sql`CAST(ROUND(CASE WHEN typeof(wc.startedAt) IN ('integer', 'real') THEN wc.startedAt ELSE unixepoch(wc.startedAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  simStart: Prisma.sql`CAST(ROUND(CASE WHEN typeof(ss.startedAt) IN ('integer', 'real') THEN ss.startedAt ELSE unixepoch(ss.startedAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  matStart: Prisma.sql`CAST(ROUND(CASE WHEN typeof(lrs.openedAt) IN ('integer', 'real') THEN lrs.openedAt ELSE unixepoch(lrs.openedAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+  convStart: Prisma.sql`CAST(ROUND(CASE WHEN typeof(ac.createdAt) IN ('integer', 'real') THEN ac.createdAt ELSE unixepoch(ac.createdAt, 'subsec') * 1000.0 END) AS INTEGER)`,
+} as const;
 
 function escapeLike(value: string): string {
   return value
@@ -131,13 +135,15 @@ export async function listSessionRecordingsPage(options: {
   }
 
   if (area === "post_quiz") {
-    const recStart = epochMs("r.startedAt");
-    const recEnd = epochMs("r.lastEventAt");
-    const erEnd = epochMs("er.completedAt");
-    const coachStart = epochMs("wc.startedAt");
-    const simStart = epochMs("ss.startedAt");
-    const matStart = epochMs("lrs.openedAt");
-    const convStart = epochMs("ac.createdAt");
+    const {
+      recStart,
+      recEnd,
+      erEnd,
+      coachStart,
+      simStart,
+      matStart,
+      convStart,
+    } = EPOCH_MS;
 
     // Require quiz completion to fall inside the recording (with continued
     // post-submit recording) rather than before the recording began, to avoid
@@ -215,8 +221,8 @@ export async function listSessionRecordingsPage(options: {
       SELECT
         r.id AS id,
         r.studentId AS studentId,
-        ${epochMs("r.startedAt")} AS startedAtMs,
-        ${epochMs("r.lastEventAt")} AS lastEventAtMs,
+        ${EPOCH_MS.recStart} AS startedAtMs,
+        ${EPOCH_MS.recEnd} AS lastEventAtMs,
         r.entryPath AS entryPath,
         r.deviceType AS deviceType,
         r.eventCount AS eventCount,

@@ -45,6 +45,244 @@ function toneClass(tone: TimelineEventTone): string {
   }
 }
 
+function TimelineEventActions({
+  event,
+  onOpenInspector,
+}: {
+  event: StudentTimelineEvent;
+  onOpenInspector: (target: TimelineInspectorTarget) => void;
+}) {
+  const { action, replayMatch } = event;
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+      {replayMatch && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2 text-xs"
+          title="Approximate jump inside the overlapping recorded session"
+          onClick={() =>
+            onOpenInspector({
+              kind: "replay",
+              recordingId: replayMatch.recordingId,
+              targetTimestampMs: replayMatch.targetTimestampMs,
+            })
+          }
+        >
+          <Video className="size-3 text-amber-600 dark:text-amber-400" />
+          Replay ≈ {formatOffset(replayMatch.approxOffsetMs)}
+        </Button>
+      )}
+
+      {action?.kind === "replay" && (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() =>
+              onOpenInspector({
+                kind: "replay",
+                recordingId: action.recordingId,
+              })
+            }
+          >
+            <Play className="size-3" /> Play here
+          </Button>
+          <Button size="sm" variant="default" className="h-7 text-xs" asChild>
+            <Link href={action.href}>
+              Full replay <ExternalLink className="size-3" />
+            </Link>
+          </Button>
+        </>
+      )}
+
+      {action?.kind === "coach_drawer" && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          onClick={() =>
+            onOpenInspector({ kind: "coach", sessionId: action.sessionId })
+          }
+        >
+          {action.label}
+        </Button>
+      )}
+
+      {action?.kind === "transcript_dialog" && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          onClick={() =>
+            onOpenInspector({
+              kind: "transcript",
+              conversationId: action.conversationId,
+            })
+          }
+        >
+          {action.label}
+        </Button>
+      )}
+
+      {(action?.kind === "attempt_review" ||
+        action?.kind === "material_link" ||
+        action?.kind === "survey_link") && (
+        <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
+          <Link href={action.href}>
+            {action.label} <ExternalLink className="size-3" />
+          </Link>
+        </Button>
+      )}
+
+      {action?.kind === "consent_pdf" && (
+        <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
+          <a href={action.href} target="_blank" rel="noreferrer">
+            {action.label} <ExternalLink className="size-3" />
+          </a>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function TimelineInlineDetails({
+  inlineDetails,
+}: {
+  inlineDetails: StudentTimelineEvent["inlineDetails"];
+}) {
+  if (!inlineDetails) return null;
+  return (
+    <>
+      {inlineDetails.controls && (
+        <div>
+          <p className="font-medium text-muted-foreground mb-1">
+            Controls adjusted
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {inlineDetails.controls.map((c) => (
+              <span
+                key={c.label}
+                className="rounded border bg-background px-2 py-0.5 tabular-nums"
+              >
+                {c.label}: <strong>{c.count}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {inlineDetails.pagesViewed && (
+        <div>
+          <p className="font-medium text-muted-foreground mb-1">
+            Visible time per page
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {inlineDetails.pagesViewed.map((p) => (
+              <span
+                key={p.page}
+                className="rounded border bg-background px-2 py-0.5 tabular-nums"
+              >
+                p. {p.page}: <strong>{formatDurationMs(p.ms)}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {inlineDetails.guardrailReasons &&
+        inlineDetails.guardrailReasons.length > 0 && (
+          <div>
+            <p className="font-medium text-muted-foreground mb-1">
+              Guardrail triggers
+            </p>
+            <ul className="list-disc pl-4 space-y-0.5">
+              {inlineDetails.guardrailReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+    </>
+  );
+}
+
+function TimelineLazyDetails({
+  loading,
+  error,
+  data,
+}: {
+  loading: boolean;
+  error: string | null;
+  data: LazyEventDetailPayload | null;
+}) {
+  return (
+    <>
+      {loading && (
+        <div className="flex items-center gap-1.5 text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" /> Loading…
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      {data?.source === "survey" && (
+        <dl className="space-y-2">
+          {data.items.length === 0 ? (
+            <p className="text-muted-foreground">No recorded answers.</p>
+          ) : (
+            data.items.map((item) => (
+              <div key={`${item.prompt}:${item.answer}`}>
+                <dt className="font-medium text-foreground">{item.prompt}</dt>
+                <dd className="text-muted-foreground whitespace-pre-wrap">
+                  {item.answer || "—"}
+                </dd>
+              </div>
+            ))
+          )}
+        </dl>
+      )}
+      {data?.source === "message" && (
+        <div className="space-y-1">
+          <p className="font-medium text-foreground">{data.subject}</p>
+          <p className="whitespace-pre-wrap text-muted-foreground">
+            {data.body}
+          </p>
+        </div>
+      )}
+      {data?.source === "quiz_summary" && (
+        <div className="space-y-1">
+          <p className="font-medium text-muted-foreground">
+            AI Summary ({data.recommendationsCount} recommended material
+            {data.recommendationsCount === 1 ? "" : "s"})
+          </p>
+          <p className="whitespace-pre-wrap text-foreground">
+            {data.summary || "No summary generated."}
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function expandButtonLabel(event: StudentTimelineEvent): string {
+  if (event.expandableDetail?.label) return event.expandableDetail.label;
+  if (event.inlineDetails?.controls) {
+    return `Control breakdown (${event.inlineDetails.controls.length})`;
+  }
+  if (event.inlineDetails?.pagesViewed) {
+    return `Page reading breakdown (${event.inlineDetails.pagesViewed.length})`;
+  }
+  return "Details";
+}
+
 export function TimelineEventCard({
   studentId,
   event,
@@ -112,7 +350,6 @@ export function TimelineEventCard({
         nested && "bg-background/80",
       )}
     >
-      {/* Top row: timestamp, category badge, title, actions */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -157,140 +394,14 @@ export function TimelineEventCard({
           )}
         </div>
 
-        {/* Deep inspection actions */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {event.replayMatch && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              title="Approximate jump inside the overlapping recorded session"
-              onClick={() =>
-                onOpenInspector({
-                  kind: "replay",
-                  recordingId: event.replayMatch!.recordingId,
-                  targetTimestampMs: event.replayMatch!.targetTimestampMs,
-                })
-              }
-            >
-              <Video className="size-3 text-amber-600 dark:text-amber-400" />
-              Replay ≈ {formatOffset(event.replayMatch.approxOffsetMs)}
-            </Button>
-          )}
-
-          {event.action?.kind === "attempt_review" && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-              <Link href={event.action.href}>
-                {event.action.label} <ExternalLink className="size-3" />
-              </Link>
-            </Button>
-          )}
-
-          {event.action?.kind === "replay" && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs"
-                onClick={() =>
-                  onOpenInspector({
-                    kind: "replay",
-                    recordingId:
-                      event.action!.kind === "replay"
-                        ? event.action!.recordingId
-                        : event.id,
-                  })
-                }
-              >
-                <Play className="size-3" /> Play here
-              </Button>
-              <Button
-                size="sm"
-                variant="default"
-                className="h-7 text-xs"
-                asChild
-              >
-                <Link href={event.action.href}>
-                  Full replay <ExternalLink className="size-3" />
-                </Link>
-              </Button>
-            </>
-          )}
-
-          {event.action?.kind === "coach_drawer" && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              onClick={() =>
-                onOpenInspector({
-                  kind: "coach",
-                  sessionId:
-                    event.action!.kind === "coach_drawer"
-                      ? event.action!.sessionId
-                      : event.id,
-                })
-              }
-            >
-              {event.action.label}
-            </Button>
-          )}
-
-          {event.action?.kind === "transcript_dialog" && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              onClick={() =>
-                onOpenInspector({
-                  kind: "transcript",
-                  conversationId:
-                    event.action!.kind === "transcript_dialog"
-                      ? event.action!.conversationId
-                      : event.id,
-                })
-              }
-            >
-              {event.action.label}
-            </Button>
-          )}
-
-          {event.action?.kind === "material_link" && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-              <Link href={event.action.href}>
-                {event.action.label} <ExternalLink className="size-3" />
-              </Link>
-            </Button>
-          )}
-
-          {event.action?.kind === "survey_link" && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-              <Link href={event.action.href}>
-                {event.action.label} <ExternalLink className="size-3" />
-              </Link>
-            </Button>
-          )}
-
-          {event.action?.kind === "consent_pdf" && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-              <a href={event.action.href} target="_blank" rel="noreferrer">
-                {event.action.label} <ExternalLink className="size-3" />
-              </a>
-            </Button>
-          )}
-        </div>
+        <TimelineEventActions event={event} onOpenInspector={onOpenInspector} />
       </div>
 
-      {/* Badges & metrics */}
       {(event.badges.length > 0 || event.metrics.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {event.badges.map((badge, idx) => (
+          {event.badges.map((badge) => (
             <Badge
-              key={`${badge.label}-${idx}`}
+              key={`${badge.tone}:${badge.label}`}
               variant="outline"
               className={cn("text-[11px] font-medium", toneClass(badge.tone))}
             >
@@ -317,7 +428,6 @@ export function TimelineEventCard({
         </p>
       )}
 
-      {/* Expandable details */}
       {hasExpandable && (
         <div className="mt-2">
           <button
@@ -331,121 +441,17 @@ export function TimelineEventCard({
             ) : (
               <ChevronRight className="size-3.5" />
             )}
-            {event.expandableDetail?.label ??
-              (event.inlineDetails?.controls
-                ? `Control breakdown (${event.inlineDetails.controls.length})`
-                : event.inlineDetails?.pagesViewed
-                  ? `Page reading breakdown (${event.inlineDetails.pagesViewed.length})`
-                  : "Details")}
+            {expandButtonLabel(event)}
           </button>
 
           {expanded && (
             <div className="mt-2 rounded-md border bg-muted/20 p-3 text-xs space-y-2">
-              {event.inlineDetails?.controls && (
-                <div>
-                  <p className="font-medium text-muted-foreground mb-1">
-                    Controls adjusted
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {event.inlineDetails.controls.map((c) => (
-                      <span
-                        key={c.label}
-                        className="rounded border bg-background px-2 py-0.5 tabular-nums"
-                      >
-                        {c.label}: <strong>{c.count}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {event.inlineDetails?.pagesViewed && (
-                <div>
-                  <p className="font-medium text-muted-foreground mb-1">
-                    Visible time per page
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {event.inlineDetails.pagesViewed.map((p) => (
-                      <span
-                        key={p.page}
-                        className="rounded border bg-background px-2 py-0.5 tabular-nums"
-                      >
-                        p. {p.page}: <strong>{formatDurationMs(p.ms)}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {event.inlineDetails?.guardrailReasons &&
-                event.inlineDetails.guardrailReasons.length > 0 && (
-                  <div>
-                    <p className="font-medium text-muted-foreground mb-1">
-                      Guardrail triggers
-                    </p>
-                    <ul className="list-disc pl-4 space-y-0.5">
-                      {event.inlineDetails.guardrailReasons.map((reason, i) => (
-                        <li key={`${reason}-${i}`}>{reason}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-              {lazyLoading && (
-                <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin" /> Loading…
-                </div>
-              )}
-
-              {lazyError && (
-                <p role="alert" className="text-destructive">
-                  {lazyError}
-                </p>
-              )}
-
-              {lazyData?.source === "survey" && (
-                <dl className="space-y-2">
-                  {lazyData.items.length === 0 ? (
-                    <p className="text-muted-foreground">
-                      No recorded answers.
-                    </p>
-                  ) : (
-                    lazyData.items.map((item, idx) => (
-                      <div key={`${item.prompt}-${idx}`}>
-                        <dt className="font-medium text-foreground">
-                          {item.prompt}
-                        </dt>
-                        <dd className="text-muted-foreground whitespace-pre-wrap">
-                          {item.answer || "—"}
-                        </dd>
-                      </div>
-                    ))
-                  )}
-                </dl>
-              )}
-
-              {lazyData?.source === "message" && (
-                <div className="space-y-1">
-                  <p className="font-medium text-foreground">
-                    {lazyData.subject}
-                  </p>
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    {lazyData.body}
-                  </p>
-                </div>
-              )}
-
-              {lazyData?.source === "quiz_summary" && (
-                <div className="space-y-1">
-                  <p className="font-medium text-muted-foreground">
-                    AI Summary ({lazyData.recommendationsCount} recommended
-                    material{lazyData.recommendationsCount === 1 ? "" : "s"})
-                  </p>
-                  <p className="whitespace-pre-wrap text-foreground">
-                    {lazyData.summary || "No summary generated."}
-                  </p>
-                </div>
-              )}
+              <TimelineInlineDetails inlineDetails={event.inlineDetails} />
+              <TimelineLazyDetails
+                loading={lazyLoading}
+                error={lazyError}
+                data={lazyData}
+              />
             </div>
           )}
         </div>
