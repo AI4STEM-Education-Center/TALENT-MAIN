@@ -14,7 +14,7 @@ const noopSubscribe = () => () => {};
  * `false`, so SSR and the hydration pass agree, then React re-renders with the
  * browser value.
  */
-function useIsClient(): boolean {
+export function useIsClient(): boolean {
   return useSyncExternalStore(
     noopSubscribe,
     () => true,

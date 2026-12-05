@@ -10,11 +10,13 @@ import {
   TIMELINE_KINDS,
   TIMELINE_KIND_LABELS,
   buildAreaSegments,
+  buildPostQuizSegments,
   buildTimeline,
   formatOffset,
   fromSegmentTime,
   recordingStart,
   segmentsDuration,
+  segmentsForAreaFocus,
   toSegmentTime,
   type AreaSegment,
   type ReplayArea,
@@ -47,43 +49,50 @@ export function SessionReplayPlayer({
   chunkSeqs,
   viewport,
   initialArea = null,
+  initialTimestampMs = null,
+  maxStageHeight,
 }: {
   recordingId: string;
   chunkSeqs: number[];
   viewport: { width: number; height: number };
-  /** Open focused on one part of the session (from the list's area filter). */
+  /** Open focused on one part of the session (from the list's area filter). Mutually exclusive with initialTimestampMs. */
   initialArea?: ReplayArea | null;
+  /** Open on Whole session seeked to this absolute epoch ms (computed against recordingStart once events load). */
+  initialTimestampMs?: number | null;
+  /** Optional stage height cap (px) so tall mobile recordings fit inside a modal dialog. */
+  maxStageHeight?: number;
 }) {
   const [events, setEvents] = useState<ReplayEvent[] | null>(null);
   const [loaded, setLoaded] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   // Fetch every chunk in order; a long session is many small requests rather
-  // than one huge response.
+  // than one huge response. AbortController cancels in-flight fetches on unmount.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       const all: ReplayEvent[] = [];
-      for (const seq of chunkSeqs) {
+      for (let i = 0; i < chunkSeqs.length; i += 1) {
+        const seq = chunkSeqs[i];
         const res = await fetch(
           `/api/admin/session-recordings/${recordingId}/chunks/${seq}`,
-          { cache: "no-store" },
+          { cache: "no-store", signal: controller.signal },
         );
         if (!res.ok) throw new Error(`Chunk ${seq} failed to load.`);
         const body = (await res.json()) as { events: ReplayEvent[] };
         all.push(...body.events);
-        if (cancelled) return;
-        setLoaded(seq + 1);
+        if (controller.signal.aborted) return;
+        setLoaded(i + 1);
       }
       all.sort((a, b) => a.timestamp - b.timestamp);
-      if (!cancelled) setEvents(all);
+      if (!controller.signal.aborted) setEvents(all);
     })().catch((err: unknown) => {
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setError(err instanceof Error ? err.message : "Failed to load.");
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [recordingId, chunkSeqs]);
 
@@ -102,13 +111,16 @@ export function SessionReplayPlayer({
     <LoadedPlayer
       events={events}
       viewport={viewport}
-      initialArea={initialArea}
+      initialArea={initialTimestampMs !== null ? null : initialArea}
+      initialTimestampMs={initialTimestampMs}
+      maxStageHeight={maxStageHeight}
     />
   );
 }
 
 const AREA_TONE: Record<ReplayArea, string> = {
   quiz: "bg-sky-500",
+  post_quiz: "bg-amber-500",
   simulation: "bg-fuchsia-500",
   material: "bg-teal-500",
 };
@@ -126,10 +138,14 @@ function LoadedPlayer({
   events,
   viewport,
   initialArea,
+  initialTimestampMs,
+  maxStageHeight,
 }: {
   events: ReplayEvent[];
   viewport: { width: number; height: number };
   initialArea: ReplayArea | null;
+  initialTimestampMs: number | null;
+  maxStageHeight?: number;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -149,26 +165,40 @@ function LoadedPlayer({
 
   const { entries, stats } = useMemo(() => buildTimeline(events), [events]);
   const allSegments = useMemo(() => buildAreaSegments(events), [events]);
+  const postQuizSegments = useMemo(
+    () => buildPostQuizSegments(events),
+    [events],
+  );
   const areaTimeMs = useMemo(() => {
     const totals: Record<ReplayArea, number> = {
       quiz: 0,
+      post_quiz: segmentsDuration(postQuizSegments),
       simulation: 0,
       material: 0,
     };
     for (const segment of allSegments) {
-      totals[segment.area] += segment.endMs - segment.startMs;
+      if (segment.area !== "post_quiz") {
+        totals[segment.area] += segment.endMs - segment.startMs;
+      }
     }
     return totals;
-  }, [allSegments]);
+  }, [allSegments, postQuizSegments]);
   // null = the whole session; otherwise only this part is shown and played.
-  const [area, setArea] = useState<ReplayArea | null>(() =>
-    initialArea && allSegments.some((segment) => segment.area === initialArea)
-      ? initialArea
-      : null,
-  );
+  // When initialTimestampMs is supplied, always open on "Whole session" so
+  // area-skipping never overrides or skips past the requested jump target.
+  const [area, setArea] = useState<ReplayArea | null>(() => {
+    if (initialTimestampMs !== null) return null;
+    if (!initialArea) return null;
+    const segments = segmentsForAreaFocus(
+      allSegments,
+      postQuizSegments,
+      initialArea,
+    );
+    return segments.length > 0 ? initialArea : null;
+  });
   const focusSegments = useMemo(
-    () => (area ? allSegments.filter((segment) => segment.area === area) : []),
-    [allSegments, area],
+    () => segmentsForAreaFocus(allSegments, postQuizSegments, area),
+    [allSegments, postQuizSegments, area],
   );
   const focusRef = useRef<AreaSegment[]>([]);
   useEffect(() => {
@@ -255,7 +285,10 @@ function LoadedPlayer({
     return () => observer.disconnect();
   }, []);
 
-  const scale = stageWidth > 0 ? Math.min(1, stageWidth / dims.width) : 1;
+  const widthScale = stageWidth > 0 ? stageWidth / dims.width : 1;
+  const heightScale =
+    maxStageHeight && dims.height > 0 ? maxStageHeight / dims.height : Infinity;
+  const scale = Math.min(1, widthScale, heightScale);
 
   // Poll the playhead; rrweb has no per-frame callback.
   useEffect(() => {
@@ -329,24 +362,32 @@ function LoadedPlayer({
     replayerRef.current?.setConfig({ skipInactive: next });
   };
 
-  // Opened on a specific area: start at its first moment once playable. Tab
-  // switches after that position the replayer themselves (see chooseArea).
+  // Initial positioning once playable: either seek to an explicit absolute
+  // timestamp (Whole session) or start at the focused area's first moment.
+  // Tab switches after that position the replayer themselves (see chooseArea).
   useEffect(() => {
     if (!ready) return;
+    if (initialTimestampMs !== null) {
+      const target = Math.max(
+        0,
+        Math.min(durationMs, initialTimestampMs - start),
+      );
+      replayerRef.current?.pause(target);
+      setTimeMs(target);
+      return;
+    }
     const first = focusRef.current[0];
     if (first) {
       replayerRef.current?.pause(first.startMs);
       setTimeMs(first.startMs);
     }
-  }, [ready]);
+  }, [ready, initialTimestampMs, durationMs, start]);
 
   const chooseArea = (next: ReplayArea | null) => {
     const replayer = replayerRef.current;
     if (next === area || !replayer) return;
     positionsRef.current[area ?? "all"] = timeMs;
-    const segments = next
-      ? allSegments.filter((segment) => segment.area === next)
-      : [];
+    const segments = segmentsForAreaFocus(allSegments, postQuizSegments, next);
     let target = positionsRef.current[next ?? "all"] ?? 0;
     if (segments.length > 0) {
       // Resume where this part was left, or from its start (also once it ended).
@@ -374,7 +415,12 @@ function LoadedPlayer({
     focused ? toSegmentTime(focusSegments, ms) : ms;
 
   const visible = entries.filter(
-    (entry) => shown.has(entry.kind) && (!area || entry.area === area),
+    (entry) =>
+      shown.has(entry.kind) &&
+      (!area ||
+        (area === "post_quiz"
+          ? entry.area === "post_quiz" || Boolean(entry.inPostQuiz)
+          : entry.area === area)),
   );
   const activeId = useMemo(() => {
     let id = -1;
@@ -423,6 +469,11 @@ function LoadedPlayer({
                 type="button"
                 role="tab"
                 aria-selected={area === tab.value}
+                title={
+                  tab.value === "post_quiz"
+                    ? "Includes simulations and materials opened during post-quiz review"
+                    : undefined
+                }
                 disabled={empty || !ready}
                 onClick={() => chooseArea(tab.value)}
                 className={cn(
@@ -446,14 +497,22 @@ function LoadedPlayer({
           style={{ height: dims.height * scale }}
         >
           <div
-            ref={hostRef}
+            className="mx-auto overflow-hidden"
             style={{
-              width: dims.width,
-              height: dims.height,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
+              width: dims.width * scale,
+              height: dims.height * scale,
             }}
-          />
+          >
+            <div
+              ref={hostRef}
+              style={{
+                width: dims.width,
+                height: dims.height,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+              }}
+            />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button

@@ -21,7 +21,7 @@ import {
   TranscriptDialog,
   TierBadge,
   type ListResponse,
-} from "./transcript-dialog";
+} from "@/components/admin/transcript/transcript-dialog";
 import { LocalTime } from "@/components/ui/local-time";
 
 const ALL = "ALL";

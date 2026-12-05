@@ -28,6 +28,9 @@ export default async function AdminDashboardPage() {
 
       <div className="mb-6 flex flex-wrap gap-3">
         <Button asChild>
+          <Link href="/admin/students">Student timeline</Link>
+        </Button>
+        <Button variant="outline" asChild>
           <Link href="/admin/classes">Class statistics</Link>
         </Button>
         <Button variant="outline" asChild>
