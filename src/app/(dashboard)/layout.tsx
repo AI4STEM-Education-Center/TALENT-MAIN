@@ -68,7 +68,12 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
           onDesktopClose={() => setDesktopSidebarOpen(false)}
         />
 
-        <div className="flex-1 flex flex-col min-w-0">
+        <div
+          className={cn(
+            "flex-1 flex flex-col min-w-0 [--dashboard-header-h:57px]",
+            desktopSidebarOpen && "md:[--dashboard-header-h:0px]",
+          )}
+        >
           {/* Top bar — always on mobile; on md+ only when the sidebar is collapsed */}
           <header
             className={cn(

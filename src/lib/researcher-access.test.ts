@@ -6,6 +6,8 @@ describe("isResearcherAdminPath", () => {
     "/admin",
     "/admin/",
     "/admin/users",
+    "/admin/students",
+    "/admin/students/stu1",
     "/admin/classes/c1/quizzes/q1/stats",
     "/admin/quizzes/q1",
     "/admin/materials/m1",

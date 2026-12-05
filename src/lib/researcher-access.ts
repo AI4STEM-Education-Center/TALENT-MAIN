@@ -20,6 +20,7 @@ const RESEARCHER_ADMIN_PREFIXES = [
   "/admin/post-survey-email",
   "/admin/research-pool/email",
   "/admin/classes",
+  "/admin/students",
   "/admin/usage",
   "/admin/quizzes",
   "/admin/material-pool",

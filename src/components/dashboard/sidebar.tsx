@@ -43,6 +43,7 @@ import {
   FlaskConical,
   ClipboardList,
   UsersRound,
+  UserSearch,
   MailCheck,
   Download,
 } from "lucide-react";
@@ -160,6 +161,11 @@ const adminNavGroups: NavGroup[] = [
     label: "Learning activity",
     icon: <BarChart3 className="size-4" />,
     items: [
+      {
+        href: "/admin/students",
+        label: "Student Timeline",
+        icon: <UserSearch className="size-4" />,
+      },
       {
         href: "/admin/classes",
         label: "Class Statistics",

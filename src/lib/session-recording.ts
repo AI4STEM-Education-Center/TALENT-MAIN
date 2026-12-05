@@ -145,10 +145,16 @@ export function hasFullSnapshot(events: ReplayEvent[]): boolean {
 
 // ─── Areas ────────────────────────────────────────────────────────────────────
 
-export const REPLAY_AREAS = ["quiz", "simulation", "material"] as const;
+export const REPLAY_AREAS = [
+  "quiz",
+  "post_quiz",
+  "simulation",
+  "material",
+] as const;
 export type ReplayArea = (typeof REPLAY_AREAS)[number];
 export const REPLAY_AREA_LABELS: Record<ReplayArea, string> = {
   quiz: "Quiz taking",
+  post_quiz: "Post-quiz interaction",
   simulation: "Simulations",
   material: "Learning materials",
 };
@@ -163,6 +169,7 @@ export function areaForPath(path: string): ReplayArea | null {
     /^\/student\/classes\/[^/]+\/quiz\/[^/]+(?:\/practice)?\/?$/.test(pathname)
   )
     return "quiz";
+  if (/^\/student\/results(?:\/|$)/.test(pathname)) return "post_quiz";
   if (/^\/student\/simulations(?:\/|$)/.test(pathname)) return "simulation";
   if (/^\/student\/materials(?:\/|$)/.test(pathname)) return "material";
   return null;
@@ -170,14 +177,161 @@ export function areaForPath(path: string): ReplayArea | null {
 
 export type AreaSegment = { area: ReplayArea; startMs: number; endMs: number };
 
+const SUBMIT_QUIZ_CLICK = /^submit\s+(quiz|practice)$/i;
+const RESTART_QUIZ_CLICK =
+  /^(practice another version|start quiz|try again|restart preview|retake)/i;
+const POST_QUIZ_CLICK =
+  /^(continue to\b|skip to end|back to summary|review mistakes|ask coach|start coaching|explore simulation|open simulation|view pages|finish review)/i;
+const POST_QUIZ_ARIA_LABELS = new Set(["guided review", "post-quiz review"]);
+const POST_QUIZ_TEXT_SNIPPETS = [
+  "guided review",
+  "review complete",
+  "recommended study materials",
+  "wrong answer coach",
+  "skip to end",
+];
+
+/**
+ * Bounded inspection of an rrweb snapshot or DOM-mutation node tree to detect
+ * ExamResultsView mounting on a quiz URL in legacy recordings that predate
+ * explicit `useReplayArea("post_quiz")` markers.
+ */
+function rrwebTreeHasPostQuizMarker(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  let visited = 0;
+  const MAX_NODES = 1_500;
+  while (stack.length > 0 && visited < MAX_NODES) {
+    const node = stack.pop();
+    if (!isRecord(node)) continue;
+    visited += 1;
+    if (typeof node.textContent === "string") {
+      const lower = node.textContent.trim().toLowerCase();
+      if (
+        lower.length >= 6 &&
+        lower.length <= 120 &&
+        POST_QUIZ_TEXT_SNIPPETS.some((snippet) => lower.includes(snippet))
+      ) {
+        return true;
+      }
+    }
+    if (isRecord(node.attributes)) {
+      const ariaLabel = node.attributes["aria-label"];
+      if (typeof ariaLabel === "string") {
+        const lower = ariaLabel.trim().toLowerCase();
+        if (POST_QUIZ_ARIA_LABELS.has(lower)) return true;
+        // SummaryStep renders `<section aria-label="Summary">` specifically.
+        if (lower === "summary" && node.tagName === "section") return true;
+      }
+    }
+    if (Array.isArray(node.childNodes)) {
+      for (let i = node.childNodes.length - 1; i >= 0; i -= 1) {
+        stack.push(node.childNodes[i]);
+      }
+    }
+  }
+  return false;
+}
+
+function eventIsConfirmedPostQuiz(event: ReplayEvent): boolean {
+  if (!isRecord(event)) return false;
+  const data = isRecord(event.data) ? event.data : {};
+  if (event.type === EVENT_TYPE.Custom && data.tag === CUSTOM_TAG.Click) {
+    const payload = isRecord(data.payload) ? data.payload : {};
+    const label = typeof payload.label === "string" ? payload.label.trim() : "";
+    return Boolean(label && POST_QUIZ_CLICK.test(label));
+  }
+  if (event.type === EVENT_TYPE.FullSnapshot && data.node) {
+    return rrwebTreeHasPostQuizMarker(data.node);
+  }
+  if (
+    event.type === EVENT_TYPE.IncrementalSnapshot &&
+    data.source === 0 &&
+    Array.isArray(data.adds)
+  ) {
+    for (const add of data.adds) {
+      if (isRecord(add) && add.node && rrwebTreeHasPostQuizMarker(add.node)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function eventIsSubmitQuizClick(event: ReplayEvent): boolean {
+  if (!isRecord(event)) return false;
+  const data = isRecord(event.data) ? event.data : {};
+  if (event.type === EVENT_TYPE.Custom && data.tag === CUSTOM_TAG.Click) {
+    const payload = isRecord(data.payload) ? data.payload : {};
+    const label = typeof payload.label === "string" ? payload.label.trim() : "";
+    return Boolean(label && SUBMIT_QUIZ_CLICK.test(label));
+  }
+  return false;
+}
+
+function eventRestartsQuiz(event: ReplayEvent): boolean {
+  if (!isRecord(event)) return false;
+  const data = isRecord(event.data) ? event.data : {};
+  if (event.type === EVENT_TYPE.Custom && data.tag === CUSTOM_TAG.Click) {
+    const payload = isRecord(data.payload) ? data.payload : {};
+    const label = typeof payload.label === "string" ? payload.label.trim() : "";
+    return Boolean(label && RESTART_QUIZ_CLICK.test(label));
+  }
+  return false;
+}
+
+/**
+ * Find indices of "Submit Quiz/Practice" clicks that are confirmed as entering
+ * post-quiz review (a post-quiz DOM/click marker or sim/material overlay
+ * follows before leaving the quiz page, and no subsequent submit click
+ * supersedes a failed/cancelled attempt).
+ */
+function confirmedSubmitIndices(ordered: ReplayEvent[]): Set<number> {
+  const confirmed = new Set<number>();
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (!eventIsSubmitQuizClick(ordered[i])) continue;
+    for (let j = i + 1; j < ordered.length; j += 1) {
+      const next = ordered[j];
+      if (!isRecord(next)) continue;
+      const data = isRecord(next.data) ? next.data : {};
+      const payload = isRecord(data.payload) ? data.payload : {};
+      if (
+        next.type === EVENT_TYPE.Meta ||
+        (next.type === EVENT_TYPE.Custom && data.tag === CUSTOM_TAG.Navigate)
+      ) {
+        break;
+      }
+      if (eventIsSubmitQuizClick(next)) break;
+      if (
+        eventIsConfirmedPostQuiz(next) ||
+        (next.type === EVENT_TYPE.Custom &&
+          data.tag === CUSTOM_TAG.Area &&
+          (payload.area === "post_quiz" ||
+            payload.area === "simulation" ||
+            payload.area === "material") &&
+          payload.state === "enter")
+      ) {
+        confirmed.add(i);
+        break;
+      }
+    }
+  }
+  return confirmed;
+}
+
 /** One active enter per area. Re-entering promotes it; an unmatched leave is harmless. */
-function areaTracker(initialPath?: string) {
+function areaTracker(
+  initialPath?: string,
+  confirmedSubmits?: ReadonlySet<number>,
+) {
   let page = initialPath === undefined ? null : areaForPath(initialPath);
   const overlays: ReplayArea[] = [];
   const current = () => overlays.at(-1) ?? page;
+  const inPostQuiz = () =>
+    page === "post_quiz" || overlays.includes("post_quiz");
   return {
     current,
-    accept(event: ReplayEvent) {
+    inPostQuiz,
+    accept(event: ReplayEvent, index?: number) {
       const data = isRecord(event.data) ? event.data : {};
       const payload = isRecord(data.payload) ? data.payload : {};
       const path =
@@ -193,10 +347,20 @@ function areaTracker(initialPath?: string) {
         isReplayArea(payload.area)
       ) {
         if (payload.state === "enter" || payload.state === "leave") {
-          const index = overlays.indexOf(payload.area);
-          if (index >= 0) overlays.splice(index, 1);
+          const idx = overlays.indexOf(payload.area);
+          if (idx >= 0) overlays.splice(idx, 1);
           if (payload.state === "enter") overlays.push(payload.area);
         }
+      } else if (
+        page === "quiz" &&
+        (eventIsConfirmedPostQuiz(event) ||
+          (index !== undefined && confirmedSubmits?.has(index)))
+      ) {
+        // Legacy recordings stay on /student/classes/.../quiz/... after submit;
+        // transition into post_quiz only on a confirmed post-quiz signal.
+        page = "post_quiz";
+      } else if (page === "post_quiz" && eventRestartsQuiz(event)) {
+        page = "quiz";
       }
       return current();
     },
@@ -222,21 +386,66 @@ export function buildAreaSegments(
   const ordered = orderedAreaEvents(events);
   if (!ordered.length) return [];
   const start = recordingStart(events);
-  const tracker = areaTracker(initialPath);
+  const tracker = areaTracker(initialPath, confirmedSubmitIndices(ordered));
   const segments: AreaSegment[] = [];
   let previous = 0;
   let area = tracker.current();
-  for (const event of ordered) {
+  for (let i = 0; i < ordered.length; i += 1) {
+    const event = ordered[i];
     const offset = Math.max(0, event.timestamp - start);
     if (area && offset > previous) {
       const last = segments.at(-1);
       if (last?.area === area && last.endMs === previous) last.endMs = offset;
       else segments.push({ area, startMs: previous, endMs: offset });
     }
-    area = tracker.accept(event);
+    area = tracker.accept(event, i);
     previous = offset;
   }
   return segments;
+}
+
+/**
+ * Continuous post-quiz interaction intervals, including any simulation or
+ * learning-material overlays opened while inside the post-quiz review flow.
+ * Allows isolating the entire post-quiz experience for both new and legacy
+ * recordings without cutting out when a student opens a recommended resource.
+ */
+export function buildPostQuizSegments(
+  events: ReplayEvent[],
+  initialPath?: string,
+): AreaSegment[] {
+  const ordered = orderedAreaEvents(events);
+  if (!ordered.length) return [];
+  const start = recordingStart(events);
+  const tracker = areaTracker(initialPath, confirmedSubmitIndices(ordered));
+  const segments: AreaSegment[] = [];
+  let previous = 0;
+  let active = tracker.inPostQuiz();
+  for (let i = 0; i < ordered.length; i += 1) {
+    const event = ordered[i];
+    const offset = Math.max(0, event.timestamp - start);
+    if (active && offset > previous) {
+      const last = segments.at(-1);
+      if (last && last.endMs === previous) last.endMs = offset;
+      else
+        segments.push({ area: "post_quiz", startMs: previous, endMs: offset });
+    }
+    tracker.accept(event, i);
+    active = tracker.inPostQuiz();
+    previous = offset;
+  }
+  return segments;
+}
+
+/** Segments played when focusing a specific replay area tab. */
+export function segmentsForAreaFocus(
+  allSegments: AreaSegment[],
+  postQuizSegments: AreaSegment[],
+  area: ReplayArea | null,
+): AreaSegment[] {
+  if (!area) return [];
+  if (area === "post_quiz") return postQuizSegments;
+  return allSegments.filter((segment) => segment.area === area);
 }
 
 /** Total length of `segments` played back to back. */
@@ -274,13 +483,16 @@ export function areasInEvents(
   events: ReplayEvent[],
   initialPath?: string,
 ): ReplayArea[] {
-  const tracker = areaTracker(initialPath);
+  const ordered = orderedAreaEvents(events);
+  const tracker = areaTracker(initialPath, confirmedSubmitIndices(ordered));
   const touched = new Set<ReplayArea>();
   const initial = tracker.current();
   if (initial) touched.add(initial);
-  for (const event of orderedAreaEvents(events)) {
-    const area = tracker.accept(event);
+  if (tracker.inPostQuiz()) touched.add("post_quiz");
+  for (let i = 0; i < ordered.length; i += 1) {
+    const area = tracker.accept(ordered[i], i);
     if (area) touched.add(area);
+    if (tracker.inPostQuiz()) touched.add("post_quiz");
   }
   return REPLAY_AREAS.filter((area) => touched.has(area));
 }
@@ -314,6 +526,8 @@ export type TimelineEntry = {
   label: string;
   detail?: string;
   area?: ReplayArea;
+  /** True when the event occurred inside the post-quiz flow (incl. overlays). */
+  inPostQuiz?: boolean;
 };
 
 export type TimelineStats = {
@@ -386,7 +600,8 @@ export function buildTimeline(events: ReplayEvent[]): {
   };
   let lastScroll: { entry: TimelineEntry; at: number } | null = null;
   let nextId = 0;
-  const tracker = areaTracker();
+  const tracker = areaTracker(undefined, confirmedSubmitIndices(events));
+  let eventIndex = -1;
 
   const push = (
     event: ReplayEvent,
@@ -401,19 +616,21 @@ export function buildTimeline(events: ReplayEvent[]): {
       label,
       ...(detail ? { detail } : {}),
       ...(tracker.current() ? { area: tracker.current()! } : {}),
+      ...(tracker.inPostQuiz() ? { inPostQuiz: true } : {}),
     };
     entries.push(entry);
     return entry;
   };
 
   for (const event of events) {
+    eventIndex += 1;
     if (
       !isRecord(event) ||
       typeof event.timestamp !== "number" ||
       !Number.isFinite(event.timestamp)
     )
       continue;
-    tracker.accept(event);
+    tracker.accept(event, eventIndex);
     stats.durationMs = Math.max(stats.durationMs, event.timestamp - start);
     const data = isRecord(event.data) ? event.data : {};
 
