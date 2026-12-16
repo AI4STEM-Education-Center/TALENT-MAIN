@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
-import { isSurveyRole } from "@/lib/survey";
+import { interviewOfferFromForm, isSurveyRole } from "@/lib/survey";
 import { getDueSurveyStatus, recordSurveyResponse } from "@/lib/survey-server";
 
 export const runtime = "nodejs";
@@ -67,7 +67,22 @@ export async function POST(req: NextRequest) {
           select: { id: true },
         })
       : null;
-    if (already) return NextResponse.json({ ok: true });
+    if (already) {
+      const answeredForm = await prisma.surveyForm.findUnique({
+        where: { id: formId },
+        select: {
+          kind: true,
+          interviewSignupUrl: true,
+          interviewCompensationCents: true,
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        interviewOffer: answeredForm
+          ? interviewOfferFromForm(answeredForm)
+          : null,
+      });
+    }
     return NextResponse.json(
       { error: "This survey has changed. Reload the page and try again." },
       { status: 409 },
@@ -99,5 +114,8 @@ export async function POST(req: NextRequest) {
       { error: result.error, questionId: result.questionId },
       { status: result.status },
     );
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({
+    ok: true,
+    interviewOffer: interviewOfferFromForm(form),
+  });
 }

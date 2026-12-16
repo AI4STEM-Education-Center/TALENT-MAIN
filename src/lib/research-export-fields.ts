@@ -114,7 +114,7 @@ export const RESEARCH_EXPORT_FIELDS = {
   QuizPracticeAttempt:
     "id studentId classId quizId versionId versionName quizAttemptId questions answers score startedAt completedAt activeKey",
   SurveyForm:
-    "id kind role period promptInApp promptStartedAt title description questions isEnabled status errorMessage sourceText pdfBucket pdfKey pdfName createdById createdAt updatedAt",
+    "id kind role period promptInApp promptStartedAt requiredQuizIds interviewSignupUrl interviewCompensationCents title description questions isEnabled status errorMessage sourceText pdfBucket pdfKey pdfName createdById createdAt updatedAt",
   SurveyResponse:
     "id formId userId kind role answers interviewOptIn interviewEmail irbAgreed source nameSnapshot emailSnapshot submittedAt",
   SurveyPromptDismissal: "id userId formId dismissedAt",
@@ -164,6 +164,16 @@ export const RESEARCH_EXPORT_FIELD_DOCS: Partial<
     pagesViewed: "Number of distinct pages viewed",
     pagesViewedJson: "JSON {pageNumber: visibleMs}; capped at 300 pages",
     updatedAt: "Last telemetry batch received",
+  },
+  SurveyForm: {
+    period:
+      "Study period (1, 2, or 3) a POST form closes; always 1 for PRE forms",
+    requiredQuizIds:
+      "Current JSON array of Quiz.id values required for student POST eligibility (at least one completed QuizAttempt, including alternative retakes); empty means no quiz filter; reflects current form configuration, not historical values per response",
+    interviewSignupUrl:
+      "Current optional interview signup/booking URL shown in a pop-up after POST survey completion; null disables the pop-up and survey/email mention; reflects current configuration",
+    interviewCompensationCents:
+      "Current optional follow-up interview compensation in whole USD cents (e.g. 1500 = $15); null means no compensation is offered or mentioned; reflects current configuration",
   },
 };
 

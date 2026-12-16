@@ -10,16 +10,28 @@ vi.mock("@/lib/queue", async (orig) => ({
 }));
 
 import { GET as dueGet, POST as duePost } from "@/app/api/surveys/due/route";
+import {
+  GET as inviteGet,
+  POST as invitePost,
+} from "@/app/api/surveys/invite/[token]/route";
 import { GET as consentGet } from "@/app/api/consent/route";
 import { POST as repromptDismiss } from "@/app/api/consent/reprompt/dismiss/route";
-import { PATCH as surveyPatch } from "@/app/api/admin/surveys/[id]/route";
+import {
+  GET as surveyDetailGet,
+  PATCH as surveyPatch,
+} from "@/app/api/admin/surveys/[id]/route";
 import { GET as surveysGet } from "@/app/api/admin/surveys/route";
+import { GET as surveyQuizzesGet } from "@/app/api/admin/surveys/quizzes/route";
 import { POST as campaignPost } from "@/app/api/admin/research-email/campaigns/route";
-import { materializeDueCampaigns } from "@/lib/research-email-server";
+import {
+  materializeDueCampaigns,
+  previewRecipients,
+} from "@/lib/research-email-server";
+import { newSurveyToken } from "@/lib/survey-server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { findSurveyTemplate } from "@/lib/survey-templates";
-import { resetDb, createStudent, createAdmin } from "./db";
+import { resetDb, createStudent, createAdmin, createTeacher } from "./db";
 
 const mockAuth = vi.mocked(auth);
 
@@ -556,5 +568,357 @@ describe("post-survey email by period", () => {
     expect((await send({})).status).toBe(201);
     await materializeDueCampaigns();
     expect((await prisma.surveyInvite.findFirstOrThrow()).formId).toBe(p1.id);
+  });
+});
+
+describe("period 3, required quizzes, and interview compensation offer", () => {
+  const OFFER_URL = "https://forms.cloud.microsoft/r/Z6qXaeVxR5";
+
+  async function createClassAndQuizzes() {
+    const { teacher } = await createTeacher();
+    const cls = await prisma.class.create({
+      data: { name: "PHYS 1111", teacherId: teacher.id },
+    });
+    const q1 = await prisma.quiz.create({
+      data: { name: "Final exam review 1", teacherId: teacher.id },
+    });
+    const q2 = await prisma.quiz.create({
+      data: { name: "Final exam review 2", teacherId: teacher.id },
+    });
+    const qOther = await prisma.quiz.create({
+      data: { name: "Midterm review", teacherId: teacher.id },
+    });
+    await prisma.classQuiz.createMany({
+      data: [
+        { classId: cls.id, quizId: q1.id },
+        { classId: cls.id, quizId: q2.id },
+      ],
+    });
+    return { cls, q1, q2, qOther };
+  }
+
+  it("gates period 3 in-app prompts, counts, and emails by completed quizzes (using Student.id != User.id) and alternative retakes", async () => {
+    const admin = await createAdmin();
+    const consent = await consentForm();
+    const pre = await form("PRE");
+    const p3 = await form("POST", 3);
+    const { cls, q1, q2, qOther } = await createClassAndQuizzes();
+
+    // Ensure Student.id !== User.id for every student.
+    const sCompleted = await createStudent({ email: "done@example.com" });
+    const sRetake = await createStudent({ email: "retake@example.com" });
+    const sIncomplete = await createStudent({ email: "wip@example.com" });
+    const sOtherQuiz = await createStudent({ email: "other@example.com" });
+    expect(sCompleted.student.id).not.toBe(sCompleted.user.id);
+
+    for (const s of [sCompleted, sRetake, sIncomplete, sOtherQuiz]) {
+      await decide(s.user.id, consent.id, "AGREE", past);
+      await respond(s.user.id, pre, past);
+    }
+
+    // sCompleted finishes q1 (normal attempt)
+    await prisma.quizAttempt.create({
+      data: {
+        studentId: sCompleted.student.id,
+        classId: cls.id,
+        quizId: q1.id,
+        completedAt: new Date(),
+      },
+    });
+    // sRetake finishes q2 via an alternative-version retake (practiceVersionId != null)
+    await prisma.quizAttempt.create({
+      data: {
+        studentId: sRetake.student.id,
+        classId: cls.id,
+        quizId: q2.id,
+        practiceVersionId: "pv_test",
+        practiceVersionName: "Alt A",
+        completedAt: new Date(),
+      },
+    });
+    // sIncomplete only has an uncompleted attempt on q1
+    await prisma.quizAttempt.create({
+      data: {
+        studentId: sIncomplete.student.id,
+        classId: cls.id,
+        quizId: q1.id,
+        completedAt: null,
+      },
+    });
+    // sOtherQuiz completed an unrelated quiz
+    await prisma.quizAttempt.create({
+      data: {
+        studentId: sOtherQuiz.student.id,
+        classId: cls.id,
+        quizId: qOther.id,
+        completedAt: new Date(),
+      },
+    });
+
+    asUser(admin);
+    // Rejects unknown quiz IDs
+    const badQuiz = await patch(p3.id, { requiredQuizIds: ["nonexistent"] });
+    expect(badQuiz.status).toBe(400);
+
+    // Rejects requiredQuizIds on PRE forms
+    const badPreQuiz = await patch(pre.id, { requiredQuizIds: [q1.id] });
+    expect(badPreQuiz.status).toBe(400);
+
+    // Rejects interview link on PRE forms
+    const badPreOffer = await patch(pre.id, { interviewSignupUrl: OFFER_URL });
+    expect(badPreOffer.status).toBe(400);
+
+    // Valid configuration on Period 3 student post-survey
+    const okPatch = await patch(p3.id, {
+      requiredQuizIds: [q1.id, q2.id],
+      interviewSignupUrl: OFFER_URL,
+      interviewCompensationDollars: "15",
+      promptInApp: true,
+    });
+    expect(okPatch.status).toBe(200);
+
+    // Admin detail GET returns parsed array and cents
+    const detailRes = await surveyDetailGet(
+      new NextRequest(`http://localhost/api/admin/surveys/${p3.id}`),
+      { params: Promise.resolve({ id: p3.id }) },
+    );
+    expect(await detailRes.json()).toMatchObject({
+      period: 3,
+      requiredQuizIds: [q1.id, q2.id],
+      interviewSignupUrl: OFFER_URL,
+      interviewCompensationCents: 1500,
+    });
+
+    // Admin quizzes picker returns counts
+    const quizListRes = await surveyQuizzesGet(
+      new NextRequest(
+        `http://localhost/api/admin/surveys/quizzes?q=Final&ids=${q1.id}`,
+      ),
+    );
+    const quizList = await quizListRes.json();
+    expect(quizList.quizzes).toHaveLength(2);
+    const q1Item = quizList.quizzes.find((x: { id: string }) => x.id === q1.id);
+    expect(q1Item.completedAttemptCount).toBe(1);
+    expect(q1Item.classNames).toEqual(["PHYS 1111"]);
+
+    // Admin prompt audience matches exactly the 2 eligible students
+    const listRow = (await (await surveysGet()).json()).forms.find(
+      (f: { id: string }) => f.id === p3.id,
+    );
+    expect(listRow.requiredQuizIds).toEqual([q1.id, q2.id]);
+    expect(listRow.interviewCompensationCents).toBe(1500);
+    expect(listRow.promptAudience).toEqual({ eligible: 2, completed: 0 });
+
+    // sCompleted sees Period 3 due with interviewOfferPreview (no raw URL pre-submit)
+    asUser(sCompleted.user);
+    const due1 = await (await dueGet()).json();
+    expect(due1).toMatchObject({
+      state: "DUE",
+      kind: "POST",
+      period: 3,
+      form: {
+        id: p3.id,
+        interviewOfferPreview: { compensationCents: 1500 },
+      },
+    });
+    expect(due1.form.interviewSignupUrl).toBeUndefined();
+
+    // Submitting returns the interviewOffer with URL and $15
+    const submitRes = await duePost(
+      jsonReq("/api/surveys/due", {
+        formId: p3.id,
+        answers: answersFor(p3.questions),
+      }),
+    );
+    expect(submitRes.status).toBe(200);
+    expect(await submitRes.json()).toEqual({
+      ok: true,
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+    });
+
+    // Duplicate/retried submit still returns interviewOffer
+    const dupRes = await duePost(
+      jsonReq("/api/surveys/due", {
+        formId: p3.id,
+        answers: answersFor(p3.questions),
+      }),
+    );
+    expect(await dupRes.json()).toEqual({
+      ok: true,
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+    });
+
+    // sRetake is also eligible
+    asUser(sRetake.user);
+    expect((await (await dueGet()).json()).state).toBe("DUE");
+
+    // sIncomplete and sOtherQuiz are NOT eligible
+    asUser(sIncomplete.user);
+    expect(await (await dueGet()).json()).toEqual({ state: "NONE" });
+    asUser(sOtherQuiz.user);
+    expect(await (await dueGet()).json()).toEqual({ state: "NONE" });
+
+    // Email recipient planning honors form.requiredQuizIds (and skips sCompleted who already answered)
+    const emailPlan = await previewRecipients(
+      "POST_SURVEY",
+      JSON.stringify({ roles: ["STUDENT"], target: "ALL", period: 3 }),
+    );
+    expect(emailPlan.recipients.map((r) => r.email)).toEqual([
+      "retake@example.com",
+    ]);
+    expect(emailPlan.recipients[0].vars.interviewNotice).toContain(
+      "$15 compensation",
+    );
+    expect(emailPlan.forms?.[0]).toMatchObject({
+      period: 3,
+      requiredQuizIds: [q1.id, q2.id],
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+    });
+
+    // Campaign-level quizIds narrows further (AND semantics)
+    const narrowedPlan = await previewRecipients(
+      "POST_SURVEY",
+      JSON.stringify({
+        roles: ["STUDENT"],
+        target: "ALL",
+        period: 3,
+        quizIds: [q1.id],
+      }),
+    );
+    expect(narrowedPlan.recipients).toEqual([]);
+  });
+
+  it("handles public invite link interview offer before, after submission, and after form is disabled", async () => {
+    const admin = await createAdmin();
+    const p3 = await form("POST", 3);
+    asUser(admin);
+    await patch(p3.id, {
+      interviewSignupUrl: OFFER_URL,
+      interviewCompensationDollars: "15",
+    });
+
+    const { token, tokenHash } = newSurveyToken();
+    await prisma.surveyInvite.create({
+      data: {
+        tokenHash,
+        formId: p3.id,
+        email: "invitee@example.com",
+        name: "Alex Student",
+      },
+    });
+
+    // Pre-submit GET exposes interviewOfferPreview, not URL
+    const preGet = await (
+      await inviteGet(
+        new NextRequest(`http://localhost/api/surveys/invite/${token}`),
+        {
+          params: Promise.resolve({ token }),
+        },
+      )
+    ).json();
+    expect(preGet).toMatchObject({
+      submitted: false,
+      interviewOffer: null,
+      form: {
+        id: p3.id,
+        interviewOfferPreview: { compensationCents: 1500 },
+      },
+    });
+
+    // Submit returns full interviewOffer
+    const postRes = await invitePost(
+      jsonReq(`/api/surveys/invite/${token}`, {
+        answers: answersFor(p3.questions),
+      }),
+      { params: Promise.resolve({ token }) },
+    );
+    expect(postRes.status).toBe(200);
+    expect(await postRes.json()).toEqual({
+      ok: true,
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+    });
+
+    // Even if form is later disabled, reloading the already-submitted invite still shows Thank You + offer
+    await patch(p3.id, { isEnabled: false });
+    const afterCloseGet = await inviteGet(
+      new NextRequest(`http://localhost/api/surveys/invite/${token}`),
+      { params: Promise.resolve({ token }) },
+    );
+    expect(afterCloseGet.status).toBe(200);
+    expect(await afterCloseGet.json()).toMatchObject({
+      submitted: true,
+      form: null,
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+    });
+  });
+
+  it("clears compensation when interview link is removed and omits compensation mention when unset", async () => {
+    const admin = await createAdmin();
+    const p3 = await form("POST", 3);
+    await createStudent({ email: "stu@example.com" });
+    asUser(admin);
+
+    // Link set, no compensation -> email notice has NO mention of compensation
+    await patch(p3.id, {
+      interviewSignupUrl: OFFER_URL,
+      interviewCompensationDollars: "",
+    });
+    const noCompPlan = await previewRecipients(
+      "POST_SURVEY",
+      JSON.stringify({ roles: ["STUDENT"], target: "ALL", period: 3 }),
+    );
+    expect(noCompPlan.recipients[0].vars.interviewNotice).toContain(
+      "follow-up interview",
+    );
+    expect(noCompPlan.recipients[0].vars.interviewNotice).not.toMatch(
+      /compensation|\$/i,
+    );
+
+    // Partial PATCH updating only compensation keeps existing URL
+    await patch(p3.id, { interviewCompensationDollars: "25" });
+    const updatedComp = await prisma.surveyForm.findUniqueOrThrow({
+      where: { id: p3.id },
+    });
+    expect(updatedComp.interviewSignupUrl).toBe(OFFER_URL);
+    expect(updatedComp.interviewCompensationCents).toBe(2500);
+
+    // Clearing link clears compensation and empties email notice
+    await patch(p3.id, {
+      interviewSignupUrl: "",
+      interviewCompensationDollars: "15",
+    });
+    const cleared = await prisma.surveyForm.findUniqueOrThrow({
+      where: { id: p3.id },
+    });
+    expect(cleared.interviewSignupUrl).toBeNull();
+    expect(cleared.interviewCompensationCents).toBeNull();
+    const noLinkPlan = await previewRecipients(
+      "POST_SURVEY",
+      JSON.stringify({ roles: ["STUDENT"], target: "ALL", period: 3 }),
+    );
+    expect(noLinkPlan.recipients[0].vars.interviewNotice).toBe("");
+  });
+
+  it("surfaces deleted required quizzes in admin list and email preview warnings", async () => {
+    const admin = await createAdmin();
+    const p3 = await form("POST", 3);
+    const { q1 } = await createClassAndQuizzes();
+    await createStudent({ email: "stu2@example.com" });
+    asUser(admin);
+
+    expect((await patch(p3.id, { requiredQuizIds: [q1.id] })).status).toBe(200);
+    await prisma.quiz.delete({ where: { id: q1.id } });
+
+    const listRow = (await (await surveysGet()).json()).forms.find(
+      (f: { id: string }) => f.id === p3.id,
+    );
+    expect(listRow.missingRequiredQuizCount).toBe(1);
+
+    const plan = await previewRecipients(
+      "POST_SURVEY",
+      JSON.stringify({ roles: ["STUDENT"], target: "ALL", period: 3 }),
+    );
+    expect(plan.recipients).toEqual([]);
+    expect(plan.skipped.join(" ")).toContain("no longer exists");
   });
 });

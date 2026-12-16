@@ -12,13 +12,16 @@ import { prisma } from "@/lib/prisma";
 import { getActiveConsentVersion } from "@/lib/consent";
 import { isEmailAddress } from "@/lib/email-purposes";
 import {
+  interviewOfferPreviewFromForm,
   isSurveyRole,
+  parseRequiredQuizIds,
   parseSurveyPeriod,
   parseSurveyQuestions,
   repromptCampaign,
   resolveSurveyGate,
   shouldRepromptConsent,
   validateSurveyAnswers,
+  type InterviewOfferPreview,
   type IrbDecision,
   type SurveyKind,
   type SurveyPeriod,
@@ -164,6 +167,8 @@ export type PublicSurveyForm = {
   title: string;
   description: string;
   questions: SurveyQuestion[];
+  /** Non-null on POST forms when an interview signup link is configured (no URL exposed pre-submit). */
+  interviewOfferPreview: InterviewOfferPreview | null;
 };
 
 export function toPublicForm(form: {
@@ -174,6 +179,8 @@ export function toPublicForm(form: {
   title: string;
   description: string;
   questions: string;
+  interviewSignupUrl?: string | null;
+  interviewCompensationCents?: number | null;
 }): PublicSurveyForm {
   return {
     id: form.id,
@@ -183,6 +190,7 @@ export function toPublicForm(form: {
     title: form.title,
     description: form.description,
     questions: parseSurveyQuestions(form.questions),
+    interviewOfferPreview: interviewOfferPreviewFromForm(form),
   };
 }
 
@@ -265,35 +273,64 @@ export async function getDueSurveyStatus(
   const formIds = [preForm?.id, ...postForms.map((f) => f.id)].filter(
     (id): id is string => !!id,
   );
+  const parsedPostForms = postForms.map((f) => ({
+    ...f,
+    requiredQuizIds:
+      role === "STUDENT" ? parseRequiredQuizIds(f.requiredQuizIds) : [],
+  }));
+  const allRequiredQuizIds = [
+    ...new Set(parsedPostForms.flatMap((f) => f.requiredQuizIds)),
+  ];
   const needHistory = postForms.length > 0 && irb.decision === "AGREE";
-  const [responses, firstPre, consentHistory, preDismissal, reprompt] =
-    await Promise.all([
-      prisma.surveyResponse.findMany({
-        where: { userId, formId: { in: formIds } },
-        select: { formId: true },
-      }),
-      needHistory
-        ? prisma.surveyResponse.findFirst({
-            where: { userId, kind: "PRE", role },
-            orderBy: { submittedAt: "asc" },
-            select: { submittedAt: true },
-          })
-        : Promise.resolve(null),
-      needHistory
-        ? prisma.consentRecord.findMany({
-            where: { userId, role },
-            orderBy: [{ signedAt: "asc" }, { id: "asc" }],
-            select: { decision: true, signedAt: true },
-          })
-        : Promise.resolve([]),
-      preForm && irb.decision !== "AGREE"
-        ? prisma.surveyPromptDismissal.findUnique({
-            where: { userId_formId: { userId, formId: preForm.id } },
-            select: { id: true },
-          })
-        : Promise.resolve(null),
-      getConsentReprompt(userId, role, irb, postForms),
-    ]);
+  const [
+    responses,
+    firstPre,
+    consentHistory,
+    preDismissal,
+    reprompt,
+    completedAttempts,
+  ] = await Promise.all([
+    prisma.surveyResponse.findMany({
+      where: { userId, formId: { in: formIds } },
+      select: { formId: true },
+    }),
+    needHistory
+      ? prisma.surveyResponse.findFirst({
+          where: { userId, kind: "PRE", role },
+          orderBy: { submittedAt: "asc" },
+          select: { submittedAt: true },
+        })
+      : Promise.resolve(null),
+    needHistory
+      ? prisma.consentRecord.findMany({
+          where: { userId, role },
+          orderBy: [{ signedAt: "asc" }, { id: "asc" }],
+          select: { decision: true, signedAt: true },
+        })
+      : Promise.resolve([]),
+    preForm && irb.decision !== "AGREE"
+      ? prisma.surveyPromptDismissal.findUnique({
+          where: { userId_formId: { userId, formId: preForm.id } },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    getConsentReprompt(userId, role, irb, postForms),
+    needHistory && role === "STUDENT" && allRequiredQuizIds.length > 0
+      ? prisma.quizAttempt.findMany({
+          where: {
+            student: { userId },
+            completedAt: { not: null },
+            quizId: { in: allRequiredQuizIds },
+          },
+          select: { quizId: true },
+          distinct: ["quizId"],
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const completedQuizIds = new Set(
+    completedAttempts.flatMap((a) => (a.quizId ? [a.quizId] : [])),
+  );
 
   const gate = resolveSurveyGate({
     hasActiveConsentForm: irb.hasActiveForm,
@@ -301,10 +338,11 @@ export async function getDueSurveyStatus(
     repromptPending: reprompt !== null,
     preFormId: preForm?.id ?? null,
     preDismissed: !!preDismissal,
-    postForms,
+    postForms: parsedPostForms,
     respondedFormIds: new Set(responses.map((r) => r.formId)),
     firstPreSubmittedAt: firstPre?.submittedAt ?? null,
     consentHistory,
+    completedQuizIds,
   });
   if (gate.state !== "DUE") return gate;
   const form =
@@ -329,6 +367,7 @@ export async function countPostPromptAudience(form: {
   id: string;
   role: string;
   promptStartedAt: Date | null;
+  requiredQuizIds?: string | readonly string[];
 }): Promise<{ eligible: number; completed: number } | null> {
   if (!form.promptStartedAt || !isSurveyRole(form.role)) return null;
   const active = await getActiveConsentVersion(form.role);
@@ -372,7 +411,7 @@ export async function countPostPromptAudience(form: {
   for (const r of beforeStart)
     if (r.userId && !standingAtStart.has(r.userId))
       standingAtStart.set(r.userId, r.decision);
-  const eligible = new Set(
+  let eligible = new Set(
     pres
       .map((p) => p.userId as string)
       .filter(
@@ -380,6 +419,24 @@ export async function countPostPromptAudience(form: {
           latest.get(id) === "AGREE" && standingAtStart.get(id) === "AGREE",
       ),
   );
+  const reqQuizIds =
+    form.role === "STUDENT" ? parseRequiredQuizIds(form.requiredQuizIds) : [];
+  if (reqQuizIds.length > 0 && eligible.size > 0) {
+    const completedAttempts = await prisma.quizAttempt.findMany({
+      where: {
+        completedAt: { not: null },
+        quizId: { in: reqQuizIds },
+        student: { userId: { in: [...eligible] } },
+      },
+      select: { student: { select: { userId: true } } },
+    });
+    const completedQuizUsers = new Set(
+      completedAttempts.map((a) => a.student.userId),
+    );
+    eligible = new Set(
+      [...eligible].filter((id) => completedQuizUsers.has(id)),
+    );
+  }
   const completed = new Set(
     done.map((d) => d.userId as string).filter((id) => eligible.has(id)),
   );

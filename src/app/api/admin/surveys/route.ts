@@ -5,6 +5,7 @@ import {
   isSurveyKind,
   isSurveyRole,
   normalizeSurveyQuestions,
+  parseRequiredQuizIds,
   periodForKind,
 } from "@/lib/survey";
 import { findSurveyTemplate, SURVEY_TEMPLATES } from "@/lib/survey-templates";
@@ -34,6 +35,9 @@ export async function GET() {
       period: true,
       promptInApp: true,
       promptStartedAt: true,
+      requiredQuizIds: true,
+      interviewSignupUrl: true,
+      interviewCompensationCents: true,
       title: true,
       isEnabled: true,
       status: true,
@@ -46,23 +50,57 @@ export async function GET() {
       _count: { select: { responses: true } },
     },
   });
-  const promptCounts = new Map(
-    await Promise.all(
+  const parsedQuizIdsByForm = new Map(
+    forms.map((f) => [
+      f.id,
+      f.kind === "POST" && f.role === "STUDENT"
+        ? parseRequiredQuizIds(f.requiredQuizIds)
+        : [],
+    ]),
+  );
+  const allRequiredQuizIds = [
+    ...new Set([...parsedQuizIdsByForm.values()].flat()),
+  ];
+  const [promptEntries, existingQuizzes] = await Promise.all([
+    Promise.all(
       forms
         .filter((f) => f.promptInApp)
         .map(async (f) => [f.id, await countPostPromptAudience(f)] as const),
     ),
-  );
+    allRequiredQuizIds.length > 0
+      ? prisma.quiz.findMany({
+          where: { id: { in: allRequiredQuizIds } },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const promptCounts = new Map(promptEntries);
+  const existingQuizIds = new Set(existingQuizzes.map((q) => q.id));
   return NextResponse.json({
-    forms: forms.map(({ questions, pdfKey, _count, ...f }) => ({
-      ...f,
-      hasPdf: !!pdfKey,
-      responseCount: _count.responses,
-      questionCount: normalizeSurveyQuestions(safeParse(questions)).filter(
-        (q) => q.type !== "section",
-      ).length,
-      promptAudience: promptCounts.get(f.id) ?? null,
-    })),
+    forms: forms.map(
+      ({ questions, pdfKey, _count, requiredQuizIds: _raw, ...f }) => {
+        const reqIds = parsedQuizIdsByForm.get(f.id) ?? [];
+        const missingRequiredQuizCount = reqIds.filter(
+          (qid) => !existingQuizIds.has(qid),
+        ).length;
+        return {
+          ...f,
+          requiredQuizIds: reqIds,
+          missingRequiredQuizCount,
+          interviewSignupUrl: f.kind === "POST" ? f.interviewSignupUrl : null,
+          interviewCompensationCents:
+            f.kind === "POST" && f.interviewSignupUrl
+              ? f.interviewCompensationCents
+              : null,
+          hasPdf: !!pdfKey,
+          responseCount: _count.responses,
+          questionCount: normalizeSurveyQuestions(safeParse(questions)).filter(
+            (q) => q.type !== "section",
+          ).length,
+          promptAudience: promptCounts.get(f.id) ?? null,
+        };
+      },
+    ),
     templates: SURVEY_TEMPLATES.map((t) => ({
       key: t.key,
       kind: t.kind,
@@ -84,7 +122,7 @@ function safeParse(json: string): unknown {
  * POST /api/admin/surveys — create a form from a built-in template
  * ({ templateKey, period? }) or blank ({ kind, role, title, period? }). PDF
  * uploads go through /api/admin/surveys/upload. New forms start disabled;
- * `period` (1 | 2, default 1) only applies to post-surveys.
+ * `period` (1 | 2 | 3, default 1) only applies to post-surveys.
  */
 export async function POST(req: NextRequest) {
   const session = await requireAdminApi();

@@ -29,6 +29,10 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_LIKERT_SCALE,
+  formatUsdFromCents,
+  interviewOfferEmailNoticeText,
+  interviewOfferNoticeText,
+  normalizeInterviewOffer,
   normalizeSurveyQuestions,
   questionTakesOptions,
   SURVEY_PERIODS,
@@ -36,6 +40,7 @@ import {
   SURVEY_QUESTION_TYPE_LABELS,
   SURVEY_QUESTION_TYPES,
   SURVEY_ROLE_LABELS,
+  type InterviewOffer,
   type SurveyKind,
   type SurveyPeriod,
   type SurveyQuestion,
@@ -43,6 +48,8 @@ import {
   type SurveyRole,
 } from "@/lib/survey";
 import { SurveyFormView } from "@/components/survey/SurveyFormView";
+import { InterviewOfferDialog } from "@/components/survey/InterviewOffer";
+import { QuizPickerField } from "@/components/admin/surveys/QuizPickerField";
 import { useAdminCanEdit } from "@/components/admin/use-admin-can-edit";
 
 type FormDetail = {
@@ -51,7 +58,11 @@ type FormDetail = {
   role: SurveyRole;
   period: number;
   promptInApp: boolean;
+  promptStartedAt: string | null;
   periodLocked: boolean;
+  requiredQuizIds: string[];
+  interviewSignupUrl: string | null;
+  interviewCompensationCents: number | null;
   title: string;
   description: string;
   questions: SurveyQuestion[];
@@ -62,6 +73,11 @@ type FormDetail = {
   hasSourceText: boolean;
   responseCount: number;
 };
+
+function centsToDollarInput(cents: number | null | undefined): string {
+  if (!cents || cents <= 0) return "";
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+}
 
 function newQuestion(type: SurveyQuestionType = "likert"): SurveyQuestion {
   return {
@@ -87,6 +103,11 @@ export default function SurveyEditorPage({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questions, setQuestions] = useState<SurveyQuestion[]>([]);
+  const [requiredQuizIds, setRequiredQuizIds] = useState<string[]>([]);
+  const [interviewSignupUrl, setInterviewSignupUrl] = useState("");
+  const [hasCompensation, setHasCompensation] = useState(false);
+  const [compensationDollars, setCompensationDollars] = useState("");
+  const [previewOffer, setPreviewOffer] = useState<InterviewOffer | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -105,6 +126,19 @@ export default function SurveyEditorPage({
     setTitle(data.title);
     setDescription(data.description);
     setQuestions(data.questions);
+    setRequiredQuizIds(
+      Array.isArray(data.requiredQuizIds) ? data.requiredQuizIds : [],
+    );
+    setInterviewSignupUrl(data.interviewSignupUrl ?? "");
+    const hasComp = Boolean(
+      data.interviewSignupUrl &&
+      data.interviewCompensationCents &&
+      data.interviewCompensationCents > 0,
+    );
+    setHasCompensation(hasComp);
+    setCompensationDollars(
+      hasComp ? centsToDollarInput(data.interviewCompensationCents) : "",
+    );
     setDirty(false);
   }, [id, alert]);
 
@@ -162,12 +196,61 @@ export default function SurveyEditorPage({
   }
 
   async function save() {
+    if (!form) return;
+    const savedQuizIds = form.requiredQuizIds ?? [];
+    const quizSelectionChanged =
+      form.kind === "POST" &&
+      form.role === "STUDENT" &&
+      (savedQuizIds.length !== requiredQuizIds.length ||
+        savedQuizIds.some((qid) => !requiredQuizIds.includes(qid)));
+    if (quizSelectionChanged && form.promptStartedAt) {
+      const ok = await confirm({
+        title: "Update required quizzes for an active prompt?",
+        description:
+          "This post-survey's in-app prompt has already started. Changing the required quizzes changes which students see the mandatory pop-up and updates the eligible student count.",
+        confirmText: "Save changes",
+      });
+      if (!ok) return;
+    }
+
+    const offerPayload =
+      form.kind === "POST"
+        ? {
+            interviewSignupUrl: interviewSignupUrl.trim(),
+            interviewCompensationDollars:
+              interviewSignupUrl.trim() && hasCompensation
+                ? compensationDollars.trim()
+                : "",
+          }
+        : {};
+    if (form.kind === "POST") {
+      const checkOffer = normalizeInterviewOffer({
+        url: interviewSignupUrl,
+        compensationDollars: hasCompensation ? compensationDollars : "",
+      });
+      if (!checkOffer.ok) {
+        await alert({
+          title: "Invalid interview offer settings",
+          description: checkOffer.error,
+        });
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/surveys/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, questions }),
+        body: JSON.stringify({
+          title,
+          description,
+          questions,
+          ...(form.kind === "POST" && form.role === "STUDENT"
+            ? { requiredQuizIds }
+            : {}),
+          ...offerPayload,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Could not save.");
@@ -232,6 +315,21 @@ export default function SurveyEditorPage({
         <Loader2 className="mr-2 size-5 animate-spin" /> Loading…
       </div>
     );
+
+  const normalizedDraftOffer =
+    form.kind === "POST"
+      ? normalizeInterviewOffer({
+          url: interviewSignupUrl,
+          compensationDollars: hasCompensation ? compensationDollars : "",
+        })
+      : { ok: true as const, url: null, compensationCents: null };
+  const draftOffer: InterviewOffer | null =
+    normalizedDraftOffer.ok && normalizedDraftOffer.url
+      ? {
+          url: normalizedDraftOffer.url,
+          compensationCents: normalizedDraftOffer.compensationCents,
+        }
+      : null;
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -359,10 +457,17 @@ export default function SurveyEditorPage({
                 title,
                 description,
                 questions: normalizeSurveyQuestions(questions),
+                interviewOfferPreview: draftOffer
+                  ? { compensationCents: draftOffer.compensationCents }
+                  : null,
               }}
               interviewDefaultEmail={form.kind === "PRE" ? "" : undefined}
               submitLabel="Submit (preview — nothing is saved)"
               onSubmit={async () => {
+                if (draftOffer) {
+                  setPreviewOffer(draftOffer);
+                  return { ok: true };
+                }
                 await alert({
                   title: "Looks good",
                   description:
@@ -370,6 +475,11 @@ export default function SurveyEditorPage({
                 });
                 return { ok: true };
               }}
+            />
+            <InterviewOfferDialog
+              offer={previewOffer}
+              open={previewOffer !== null}
+              onClose={() => setPreviewOffer(null)}
             />
           </CardContent>
         </Card>
@@ -411,6 +521,132 @@ export default function SurveyEditorPage({
               )}
             </CardContent>
           </Card>
+
+          {form.kind === "POST" && (
+            <Card>
+              <CardContent className="space-y-5 pt-6">
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">
+                      Post-completion interview link &amp; compensation
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      Optional. When a link is set, participants see a notice on
+                      the survey page and in post-survey emails, and a pop-up
+                      with this link opens right after they submit. Leave the
+                      link blank to hide both the pop-up and any mention.
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="interview-signup-url">
+                      Interview signup / compensation form link (optional)
+                    </Label>
+                    <Input
+                      id="interview-signup-url"
+                      type="url"
+                      placeholder="https://forms.cloud.microsoft/r/..."
+                      value={interviewSignupUrl}
+                      maxLength={2000}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setInterviewSignupUrl(next);
+                        if (!next.trim()) {
+                          setHasCompensation(false);
+                          setCompensationDollars("");
+                        }
+                        setDirty(true);
+                      }}
+                    />
+                  </div>
+                  {interviewSignupUrl.trim() && (
+                    <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="size-4"
+                          checked={hasCompensation}
+                          onChange={(e) => {
+                            setHasCompensation(e.target.checked);
+                            if (!e.target.checked) setCompensationDollars("");
+                            setDirty(true);
+                          }}
+                        />
+                        Offer compensation for the follow-up interview
+                      </label>
+                      {hasCompensation && (
+                        <div className="max-w-xs space-y-1 pl-6">
+                          <Label
+                            htmlFor="interview-comp-dollars"
+                            className="text-xs"
+                          >
+                            Dollar amount (USD)
+                          </Label>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">
+                              $
+                            </span>
+                            <Input
+                              id="interview-comp-dollars"
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="15"
+                              className="pl-7"
+                              value={compensationDollars}
+                              onChange={(e) => {
+                                setCompensationDollars(e.target.value);
+                                setDirty(true);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {!normalizedDraftOffer.ok ? (
+                        <p className="text-xs text-destructive">
+                          {normalizedDraftOffer.error}
+                        </p>
+                      ) : draftOffer ? (
+                        <div className="space-y-1 pt-1 text-xs text-muted-foreground">
+                          <p>
+                            <span className="font-medium text-foreground">
+                              Survey page notice:
+                            </span>{" "}
+                            {interviewOfferNoticeText(draftOffer)}
+                          </p>
+                          <p>
+                            <span className="font-medium text-foreground">
+                              Email notice:
+                            </span>{" "}
+                            {interviewOfferEmailNoticeText(draftOffer)}
+                          </p>
+                          {!formatUsdFromCents(
+                            draftOffer.compensationCents,
+                          ) && (
+                            <p className="italic">
+                              No compensation set — compensation will not be
+                              mentioned anywhere.
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                {form.role === "STUDENT" && (
+                  <QuizPickerField
+                    idPrefix="survey-required-quizzes"
+                    label="Required completed quizzes (optional)"
+                    description="When one or more quizzes are selected, only students who completed at least one selected quiz (including alternative retakes) will receive this post-survey pop-up or post-survey emails. Leave unchecked to include all eligible students."
+                    selectedIds={requiredQuizIds}
+                    onChange={(next) => {
+                      setRequiredQuizIds(next);
+                      setDirty(true);
+                    }}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {questions.length === 0 && (
             <Button variant="outline" onClick={() => insertAfter(-1, "likert")}>
