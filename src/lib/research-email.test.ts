@@ -487,7 +487,7 @@ describe("compensation emails", () => {
   it("normalizes a student-only audience with safe defaults", () => {
     expect(normalizeCompensationAudience(null)).toEqual({
       roles: ["STUDENT"],
-      periods: [1, 2],
+      periods: [1, 2, 3],
       match: "ANY",
       excludePreviouslyEmailed: true,
       people: [],
@@ -526,8 +526,12 @@ describe("compensation emails", () => {
     expect(completedSurveysLabel([])).toBe("");
     expect(completedSurveysLabel([1])).toBe("the Period 1 post-survey");
     expect(completedSurveysLabel([2])).toBe("the Period 2 post-survey");
-    expect(completedSurveysLabel([2, 1, 2, 0, 3])).toBe(
+    expect(completedSurveysLabel([3])).toBe("the Period 3 post-survey");
+    expect(completedSurveysLabel([2, 1, 2, 0])).toBe(
       "the Period 1 post-survey and the Period 2 post-survey",
+    );
+    expect(completedSurveysLabel([3, 1, 2, 2, 9])).toBe(
+      "the Period 1 post-survey, the Period 2 post-survey, and the Period 3 post-survey",
     );
   });
 
@@ -595,6 +599,84 @@ describe("compensation emails", () => {
       });
     }
     expect(input.versions.STUDENT?.body).not.toContain("surveyLink");
+  });
+
+  it("renders interviewNotice in POST_SURVEY templates and appends for legacy drafts", () => {
+    const withPlaceholder = DEFAULT_RESEARCH_EMAIL_VERSIONS.POST_SURVEY;
+    const notice =
+      "After completing the survey, you will receive a link to sign up for an optional follow-up interview ($15 compensation).";
+
+    const renderedWithNotice = renderResearchEmail(withPlaceholder, "STUDENT", {
+      firstName: "Alex",
+      appName: "AI4Talent",
+      surveyLink: "https://ai4talent.org/survey/abc",
+      interviewNotice: notice,
+    });
+    expect(renderedWithNotice.text).toContain(notice);
+    expect(renderedWithNotice.text).not.toContain("{{interviewNotice}}");
+
+    const renderedWithoutNotice = renderResearchEmail(
+      withPlaceholder,
+      "STUDENT",
+      {
+        firstName: "Alex",
+        appName: "AI4Talent",
+        surveyLink: "https://ai4talent.org/survey/abc",
+        interviewNotice: "",
+      },
+    );
+    expect(renderedWithoutNotice.text).not.toContain("interview");
+    expect(renderedWithoutNotice.text).not.toContain("compensation");
+    expect(renderedWithoutNotice.text).not.toContain("{{interviewNotice}}");
+    expect(renderedWithoutNotice.text).not.toContain("\n\n\n");
+
+    const legacyDraft = {
+      STUDENT: {
+        subject: "Survey",
+        body: "Hi {{firstName}},\n\nYour link:\n{{surveyLink}}\n\nBest,\nTeam",
+      },
+    };
+    const appended = renderResearchEmail(legacyDraft, "STUDENT", {
+      firstName: "Alex",
+      surveyLink: "https://ai4talent.org/survey/abc",
+      interviewNotice: notice,
+    });
+    expect(appended.text).toBe(
+      `Hi Alex,\n\n${notice}\n\nYour link:\nhttps://ai4talent.org/survey/abc\n\nBest,\nTeam`,
+    );
+
+    const unchanged = renderResearchEmail(legacyDraft, "STUDENT", {
+      firstName: "Alex",
+      surveyLink: "https://ai4talent.org/survey/abc",
+      interviewNotice: "",
+    });
+    expect(unchanged.text).toBe(
+      "Hi Alex,\n\nYour link:\nhttps://ai4talent.org/survey/abc\n\nBest,\nTeam",
+    );
+
+    // Removing an empty {{interviewNotice}} preserves intentional extra spacing elsewhere
+    const customSpacing = {
+      STUDENT: {
+        subject: "Survey",
+        body: "Hi {{firstName}},\n\n\nIntentional gap.\n\n{{interviewNotice}}\n\n{{surveyLink}}",
+      },
+    };
+    expect(
+      renderResearchEmail(customSpacing, "STUDENT", {
+        firstName: "Alex",
+        surveyLink: "https://ai4talent.org/survey/abc",
+        interviewNotice: "",
+      }).text,
+    ).toBe(
+      "Hi Alex,\n\n\nIntentional gap.\n\nhttps://ai4talent.org/survey/abc",
+    );
+
+    expect(
+      normalizePostSurveyAudience({ period: 3, quizIds: ["q1", " q2 ", "q1"] }),
+    ).toMatchObject({
+      period: 3,
+      quizIds: ["q1", "q2"],
+    });
   });
 });
 

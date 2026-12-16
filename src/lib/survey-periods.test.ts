@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
   decisionAsOf,
+  formatUsdFromCents,
+  interviewOfferEmailNoticeText,
+  interviewOfferFromForm,
+  interviewOfferNoticeText,
+  interviewOfferPopupCopy,
   isPostSurveyEligible,
+  normalizeInterviewOffer,
+  parseRequiredQuizIds,
   parseSurveyPeriod,
   periodForKind,
   pickDuePostSurvey,
@@ -22,18 +29,24 @@ describe("study period labels", () => {
   it("names forms by kind and period", () => {
     expect(surveyFormLabel("PRE", 1)).toBe("Pre-survey");
     expect(surveyFormLabel("PRE", 2)).toBe("Pre-survey");
+    expect(surveyFormLabel("PRE", 3)).toBe("Pre-survey");
     expect(surveyFormLabel("POST", 1)).toBe("Period 1 post-survey");
     expect(surveyFormLabel("POST", 2)).toBe("Period 2 post-survey");
+    expect(surveyFormLabel("POST", 3)).toBe("Period 3 post-survey");
     expect(surveyFormLabel("POST", 7)).toBe("Post-survey");
   });
 
   it("parses periods and pins PRE to period 1", () => {
     expect(parseSurveyPeriod(2)).toBe(2);
     expect(parseSurveyPeriod("2")).toBe(2);
-    expect(parseSurveyPeriod(3)).toBe(1);
+    expect(parseSurveyPeriod(3)).toBe(3);
+    expect(parseSurveyPeriod("3")).toBe(3);
+    expect(parseSurveyPeriod(4)).toBe(1);
     expect(parseSurveyPeriod(undefined, 2)).toBe(2);
     expect(periodForKind("PRE", 2)).toBe(1);
+    expect(periodForKind("PRE", 3)).toBe(1);
     expect(periodForKind("POST", "2")).toBe(2);
+    expect(periodForKind("POST", "3")).toBe(3);
     expect(periodForKind("POST", null)).toBe(1);
   });
 });
@@ -266,5 +279,153 @@ describe("resolveSurveyGate", () => {
     ).toEqual({
       state: "NONE",
     });
+  });
+
+  it("enforces requiredQuizIds when configured on a post-survey", () => {
+    const p3: PromptedPostForm = {
+      id: "p3",
+      period: 3,
+      promptStartedAt: day(30),
+      requiredQuizIds: ["q1", "q2", "q3"],
+    };
+    const common = {
+      ...base,
+      postForms: [p3],
+      respondedFormIds: new Set(["pre"]),
+    };
+    expect(resolveSurveyGate(common)).toEqual({ state: "NONE" });
+    expect(
+      resolveSurveyGate({ ...common, completedQuizIds: new Set(["other"]) }),
+    ).toEqual({ state: "NONE" });
+    expect(
+      resolveSurveyGate({ ...common, completedQuizIds: new Set(["q2"]) }),
+    ).toEqual({
+      state: "DUE",
+      kind: "POST",
+      formId: "p3",
+      period: 3,
+      mandatory: true,
+    });
+  });
+});
+
+describe("requiredQuizIds and interview offer helpers", () => {
+  it("parses, trims, and deduplicates requiredQuizIds", () => {
+    expect(parseRequiredQuizIds('["q1", " q2 ", "q1", ""]')).toEqual([
+      "q1",
+      "q2",
+    ]);
+    expect(parseRequiredQuizIds(["a", 42, "b", "a"])).toEqual(["a", "b"]);
+    expect(parseRequiredQuizIds("not-json")).toEqual([]);
+    expect(parseRequiredQuizIds(null)).toEqual([]);
+  });
+
+  it("normalizes and validates interview signup URL and compensation", () => {
+    expect(
+      normalizeInterviewOffer({
+        url: "",
+        compensationDollars: "15",
+      }),
+    ).toEqual({ ok: true, url: null, compensationCents: null });
+
+    expect(
+      normalizeInterviewOffer({
+        url: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+        compensationDollars: "15",
+      }),
+    ).toEqual({
+      ok: true,
+      url: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+      compensationCents: 1500,
+    });
+
+    expect(
+      normalizeInterviewOffer({
+        url: "https://example.org/interview",
+        compensationDollars: "$12.50",
+      }),
+    ).toEqual({
+      ok: true,
+      url: "https://example.org/interview",
+      compensationCents: 1250,
+    });
+
+    expect(
+      normalizeInterviewOffer({
+        url: "https://example.org/interview",
+        compensationDollars: "0",
+      }),
+    ).toEqual({
+      ok: true,
+      url: "https://example.org/interview",
+      compensationCents: null,
+    });
+
+    expect(normalizeInterviewOffer({ url: "javascript:alert(1)" }).ok).toBe(
+      false,
+    );
+    expect(
+      normalizeInterviewOffer({ url: "https://user:pass@example.org/x" }).ok,
+    ).toBe(false);
+    expect(
+      normalizeInterviewOffer({ url: "https://example.org/a\nb" }).ok,
+    ).toBe(false);
+    expect(
+      normalizeInterviewOffer({
+        url: "https://example.org/x",
+        compensationDollars: "-5",
+      }).ok,
+    ).toBe(false);
+    expect(
+      normalizeInterviewOffer({
+        url: "https://example.org/x",
+        compensationCents: Number.NaN,
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("formats USD cents cleanly and strictly follows no-link/no-comp rules", () => {
+    expect(formatUsdFromCents(null)).toBeNull();
+    expect(formatUsdFromCents(0)).toBeNull();
+    expect(formatUsdFromCents(1500)).toBe("$15");
+    expect(formatUsdFromCents(1550)).toBe("$15.50");
+
+    expect(interviewOfferNoticeText(null)).toBe("");
+    expect(interviewOfferEmailNoticeText(null)).toBe("");
+
+    const noComp = interviewOfferFromForm({
+      kind: "POST",
+      interviewSignupUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+      interviewCompensationCents: null,
+    })!;
+    expect(interviewOfferNoticeText(noComp)).not.toMatch(/compensation|\$/i);
+    expect(interviewOfferEmailNoticeText(noComp)).not.toMatch(
+      /compensation|\$/i,
+    );
+    expect(interviewOfferPopupCopy(noComp).description).not.toMatch(
+      /compensation|\$/i,
+    );
+    expect(interviewOfferPopupCopy(noComp).amount).toBeNull();
+
+    const withComp = interviewOfferFromForm({
+      kind: "POST",
+      interviewSignupUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+      interviewCompensationCents: 1500,
+    })!;
+    expect(interviewOfferNoticeText(withComp)).toContain("$15 compensation");
+    expect(interviewOfferEmailNoticeText(withComp)).toContain(
+      "$15 compensation",
+    );
+    expect(interviewOfferPopupCopy(withComp).description).toContain("$15");
+    expect(interviewOfferPopupCopy(withComp).amount).toBe("$15");
+
+    // PRE forms never produce an interview offer
+    expect(
+      interviewOfferFromForm({
+        kind: "PRE",
+        interviewSignupUrl: "https://example.org",
+        interviewCompensationCents: 1500,
+      }),
+    ).toBeNull();
   });
 });

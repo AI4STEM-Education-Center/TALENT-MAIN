@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.34 - 2026-12-18
+
+- Added a unified administrator student activity timeline and post-quiz session replay filter so staff and researchers can inspect a student's quizzes, recommendations, coach chats, simulations, surveys, and session replays in one view.
+- Added Study Period 3 post-surveys, optional completed-quiz eligibility filtering for student post-surveys and post-survey emails, and per-survey follow-up interview signup links with optional dollar compensation displayed in survey page notices, post-survey emails, and post-completion pop-ups.
+
 ## v0.0.33 - 2026-12-04
 
 - Improved timestamps across administrator, teacher, and student pages to display in each viewer's own browser time zone with its short zone label (for example `9:05 AM EST` or `6:05 AM PST`), replacing the previous mix of UTC and Eastern times, and added times to quiz open and close badges.
