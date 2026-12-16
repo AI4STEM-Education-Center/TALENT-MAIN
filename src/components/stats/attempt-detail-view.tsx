@@ -34,14 +34,31 @@ const fmtDateTime = (d: Date) => (
  * ExamResult's class must belong to the requesting teacher and the student in
  * the URL must match the result's student.
  */
+const STUDENT_TIMELINE_PATH = /^\/admin\/students\/[A-Za-z0-9_-]+$/;
+
+function resolveSafeReturnTo(
+  audience: StatsAudience,
+  sp: Record<string, string | string[] | undefined> | undefined,
+): string | null {
+  if (audience !== "admin") return null;
+  const raw = typeof sp?.returnTo === "string" ? sp.returnTo.trim() : "";
+  return STUDENT_TIMELINE_PATH.test(raw) ? raw : null;
+}
+
 export async function AttemptDetailView({
   params,
+  searchParams,
   audience,
 }: {
   audience: StatsAudience;
   params: Promise<{ id: string; studentId: string; attemptId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id, studentId, attemptId } = await params;
+  const safeReturnTo = resolveSafeReturnTo(
+    audience,
+    searchParams ? await searchParams : undefined,
+  );
   if (audience === "admin") await requireStatsUser(audience);
   else await requireStatsClass(id, audience);
   const basePath = `/${audience}/classes/${id}`;
@@ -90,12 +107,14 @@ export async function AttemptDetailView({
       <Button variant="ghost" size="sm" asChild>
         <Link
           href={
-            audience === "admin"
+            safeReturnTo ??
+            (audience === "admin"
               ? `/admin/usage?studentId=${studentId}`
-              : `${basePath}/students/${studentId}/stats`
+              : `${basePath}/students/${studentId}/stats`)
           }
         >
-          <ArrowLeft className="size-4" /> Back to student
+          <ArrowLeft className="size-4" />{" "}
+          {safeReturnTo ? "Back to student timeline" : "Back to student"}
         </Link>
       </Button>
 

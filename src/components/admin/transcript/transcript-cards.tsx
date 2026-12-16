@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import type { PresignedRecommendation } from "@/lib/exam-results";
 import type { CoachActionRef } from "@/lib/assistant/coach-types";
 import type { AdminTranscriptCard } from "@/lib/assistant/admin-transcript-types";
-import { readCardRef } from "./transcript-card-ref";
+import { readCardRef } from "@/lib/assistant/transcript-card-ref";
 
 function optionLabel(index: number): string {
   const letter = String.fromCharCode(65 + (index % 26));

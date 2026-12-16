@@ -39,6 +39,12 @@ export default async function AdminUsagePage({
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           <Link
+            href="/admin/students"
+            className="text-sm text-primary hover:underline"
+          >
+            Browse by student timeline
+          </Link>
+          <Link
             href="/admin/assistant-chats"
             className="text-sm text-primary hover:underline"
           >
@@ -118,6 +124,12 @@ export default async function AdminUsagePage({
                       <p className="text-xs text-muted-foreground">
                         {row.studentEmail}
                       </p>
+                      <Link
+                        href={`/admin/students/${row.studentId}`}
+                        className="text-xs text-primary hover:underline"
+                      >
+                        Timeline →
+                      </Link>
                     </td>
                     <td className="p-2">
                       {row.classHref ? (

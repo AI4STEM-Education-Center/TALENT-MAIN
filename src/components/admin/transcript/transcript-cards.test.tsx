@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AdminTranscriptCard } from "@/lib/assistant/admin-transcript-types";
 import { TranscriptCards } from "./transcript-cards";
-import { readCardRef } from "./transcript-card-ref";
+import { readCardRef } from "@/lib/assistant/transcript-card-ref";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

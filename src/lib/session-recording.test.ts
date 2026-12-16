@@ -5,6 +5,7 @@ import {
   areaForPath,
   areasInEvents,
   buildAreaSegments,
+  buildPostQuizSegments,
   isReplayArea,
   canViewSessionRecordings,
   displayPath,
@@ -12,6 +13,7 @@ import {
   formatOffset,
   fromSegmentTime,
   segmentsDuration,
+  segmentsForAreaFocus,
   toSegmentTime,
   hasFullSnapshot,
   validateReplayEvents,
@@ -181,7 +183,8 @@ describe("replay areas", () => {
     ["/student/simulations-other", null],
     ["/student/materials/m#read", "material"],
     ["/student/materials", "material"],
-    ["/student/results/q", null],
+    ["/student/results/q", "post_quiz"],
+    ["/student/results", "post_quiz"],
   ])("maps %s to %s", (path, area) => {
     expect(areaForPath(path)).toBe(area);
   });
@@ -253,6 +256,74 @@ describe("replay areas", () => {
     expect(events[2].timestamp).toBe(T0 + 30);
     expect(isReplayArea("quiz")).toBe(true);
     expect(isReplayArea(null)).toBe(false);
+  });
+
+  it("retrospectively splits quiz taking from post-quiz interaction in legacy recordings", () => {
+    const events = [
+      ev(0, 4, { href: "/student/classes/c/quiz/q" }),
+      custom(10, "click", { label: "Option A", tag: "button" }),
+      custom(30, "click", { label: "Submit Quiz", tag: "button" }),
+      custom(45, "click", { label: "Continue to Coach", tag: "button" }),
+      overlay(50, "simulation", "enter"),
+      overlay(70, "simulation", "leave"),
+      custom(80, "click", { label: "Back to summary", tag: "button" }),
+      ev(100, 3),
+    ];
+    const all = buildAreaSegments(events);
+    const postQuiz = buildPostQuizSegments(events);
+    expect(all).toEqual([
+      { area: "quiz", startMs: 0, endMs: 30 },
+      { area: "post_quiz", startMs: 30, endMs: 50 },
+      { area: "simulation", startMs: 50, endMs: 70 },
+      { area: "post_quiz", startMs: 70, endMs: 100 },
+    ]);
+    expect(postQuiz).toEqual([{ area: "post_quiz", startMs: 30, endMs: 100 }]);
+    expect(segmentsForAreaFocus(all, postQuiz, "quiz")).toEqual([
+      { area: "quiz", startMs: 0, endMs: 30 },
+    ]);
+    expect(segmentsForAreaFocus(all, postQuiz, "post_quiz")).toEqual(postQuiz);
+    expect(areasInEvents(events)).toEqual(["quiz", "post_quiz", "simulation"]);
+
+    const { entries } = buildTimeline(events);
+    expect(entries.filter((e) => e.inPostQuiz).map((e) => e.label)).toEqual([
+      "Clicked Submit Quiz",
+      "Clicked Continue to Coach",
+      "Clicked Back to summary",
+    ]);
+  });
+
+  it("detects post-quiz DOM markers in legacy full snapshots on a quiz path and ignores failed submits", () => {
+    const events = [
+      ev(0, 4, { href: "/student/classes/c/quiz/q" }),
+      ev(5, 2, {
+        node: {
+          childNodes: [
+            {
+              tagName: "section",
+              attributes: { "aria-label": "Summary" },
+              childNodes: [],
+            },
+          ],
+        },
+      }),
+      ev(25, 3),
+    ];
+    expect(buildAreaSegments(events)).toEqual([
+      { area: "quiz", startMs: 0, endMs: 5 },
+      { area: "post_quiz", startMs: 5, endMs: 25 },
+    ]);
+    expect(areasInEvents(events)).toEqual(["quiz", "post_quiz"]);
+
+    // Unconfirmed submit (no post-quiz marker/action follows) stays in "quiz".
+    const failedSubmit = [
+      ev(0, 4, { href: "/student/classes/c/quiz/q" }),
+      custom(10, "click", { label: "Submit Quiz", tag: "button" }),
+      custom(20, "click", { label: "Back to class", tag: "a" }),
+      ev(30, 3),
+    ];
+    expect(buildAreaSegments(failedSubmit)).toEqual([
+      { area: "quiz", startMs: 0, endMs: 30 },
+    ]);
   });
 
   it("annotates timeline entries with the effective overlay area", () => {

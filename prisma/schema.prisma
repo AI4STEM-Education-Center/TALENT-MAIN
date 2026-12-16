@@ -828,6 +828,7 @@ model ExamResult {
 
   @@index([studentId, completedAt])
   @@index([classId])
+  @@index([quizId, studentId])
 }
 
 // ─── AI Provider Configuration ────────────────────────────────────────────────
@@ -1751,6 +1752,7 @@ model ContentFeedback {
   @@index([createdAt])
   @@index([audience, subjectType, createdAt])
   @@index([subjectType, subjectId])
+  @@index([authorUserId, createdAt])
 }
 
 // ─── System operation log ─────────────────────────────────────────────────────
@@ -1891,6 +1893,7 @@ model ConsentRecord {
 
   @@index([userId])
   @@index([role, decision])
+  @@index([userId, formVersionId, signedAt, id])
 }
 
 // A teacher's request to export which students on a class roster have signed
@@ -2228,6 +2231,7 @@ model QuizPracticeAttempt {
   activeKey String? @unique
   @@index([studentId, classId, quizId])
   @@index([quizAttemptId])
+  @@index([quizId, studentId])
 }
 
 // ─── Research surveys & participant pool ────────────────────────────────────
@@ -2472,6 +2476,7 @@ model SessionRecordingChunk {
   data         Bytes // gzip(JSON.stringify(events))
 
   @@unique([recordingId, seq])
+  @@index([recordingId, firstEventAt])
 }
 
 // ─── Wrong Answer Coach: System-Managed Question Metadata (No Teacher Approval) ─
