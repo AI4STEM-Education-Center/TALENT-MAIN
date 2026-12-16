@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
+import { interviewOfferFromForm } from "@/lib/survey";
 import {
   findSurveyInvite,
   recordSurveyResponse,
@@ -14,7 +15,9 @@ type Params = { params: Promise<{ token: string }> };
 /**
  * Public (no sign-in) post-survey link from a research email. The token is
  * the credential: it is single-person and single-use, and only its SHA-256 is
- * stored. Closing the survey (disabling the form) closes every link to it.
+ * stored. Closing the survey (disabling the form) closes unsubmitted links
+ * (410); already-submitted links continue to show the thank-you view and any
+ * configured interview offer so respondents can revisit the signup link.
  */
 async function load(token: string) {
   const invite = await findSurveyInvite(token);
@@ -28,14 +31,13 @@ export async function GET(req: NextRequest, { params }: Params) {
   const limited = rateLimit(req, "survey-invite-read", 60, 60_000);
   if (limited) return limited;
   const { token } = await params;
-  const loaded = await load(token);
-  if (!loaded.invite)
+  const invite = await findSurveyInvite(token);
+  if (!invite)
     return NextResponse.json(
-      { error: loaded.error },
-      { status: loaded.status },
+      { error: "This survey link is not valid." },
+      { status: 404 },
     );
 
-  const { invite } = loaded;
   const submitted =
     !!invite.usedAt ||
     (invite.userId
@@ -44,10 +46,25 @@ export async function GET(req: NextRequest, { params }: Params) {
           select: { id: true },
         }))
       : false);
+  if (submitted) {
+    return NextResponse.json({
+      name: invite.name.split(" ")[0] || invite.name,
+      submitted: true,
+      form: null,
+      interviewOffer: interviewOfferFromForm(invite.form),
+    });
+  }
+  if (!invite.form.isEnabled || invite.form.status !== "READY")
+    return NextResponse.json(
+      { error: "This survey is closed." },
+      { status: 410 },
+    );
+
   return NextResponse.json({
     name: invite.name.split(" ")[0] || invite.name,
-    submitted,
-    form: submitted ? null : toPublicForm(invite.form),
+    submitted: false,
+    form: toPublicForm(invite.form),
+    interviewOffer: null,
   });
 }
 
@@ -62,8 +79,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       { status: loaded.status },
     );
   const { invite } = loaded;
+  const interviewOffer = interviewOfferFromForm(invite.form);
   if (invite.usedAt)
-    return NextResponse.json({ ok: true, alreadySubmitted: true });
+    return NextResponse.json({
+      ok: true,
+      alreadySubmitted: true,
+      interviewOffer,
+    });
 
   let body: Record<string, unknown>;
   try {
@@ -90,5 +112,5 @@ export async function POST(req: NextRequest, { params }: Params) {
     where: { id: invite.id, usedAt: null },
     data: { usedAt: new Date(), responseId: result.responseId },
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, interviewOffer });
 }

@@ -24,12 +24,13 @@ export const SURVEY_ROLE_LABELS: Record<SurveyRole, string> = {
 // The study runs in periods; each closes with its own post-survey. A PRE form
 // always belongs to period 1 (it is taken once, on joining the study).
 
-export const SURVEY_PERIODS = [1, 2] as const;
+export const SURVEY_PERIODS = [1, 2, 3] as const;
 export type SurveyPeriod = (typeof SURVEY_PERIODS)[number];
 
 export const SURVEY_PERIOD_LABELS: Record<SurveyPeriod, string> = {
   1: "Period 1 post-survey",
   2: "Period 2 post-survey",
+  3: "Period 3 post-survey",
 };
 
 export function isSurveyPeriod(value: unknown): value is SurveyPeriod {
@@ -58,6 +59,257 @@ export function surveyFormLabel(kind: string, period: number): string {
     : SURVEY_KIND_LABELS.POST;
 }
 
+export const MAX_REQUIRED_QUIZ_IDS = 100;
+export const MAX_INTERVIEW_URL_LENGTH = 2000;
+export const MAX_INTERVIEW_COMPENSATION_CENTS = 100_000_000; // $1,000,000
+
+/** Parse a JSON array or string[] of Quiz IDs into deduplicated trimmed strings. */
+export function parseRequiredQuizIds(input: unknown): string[] {
+  let raw: unknown = input;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed) out.add(trimmed);
+    if (out.size >= MAX_REQUIRED_QUIZ_IDS) break;
+  }
+  return [...out];
+}
+
+export type InterviewOffer = {
+  url: string;
+  /** Whole USD cents (> 0) when compensation is offered, or null when none. */
+  compensationCents: number | null;
+};
+
+/** Pre-submission metadata safe to show on the survey page (no raw signup URL). */
+export type InterviewOfferPreview = {
+  compensationCents: number | null;
+};
+
+export type NormalizedInterviewOfferResult =
+  | { ok: true; url: string | null; compensationCents: number | null }
+  | { ok: false; error: string };
+
+/**
+ * Validate and normalize the optional interview signup URL + compensation
+ * amount configured on a POST survey.
+ *
+ * - Empty URL clears both fields (no link -> no popup or mention).
+ * - URL must be http:// or https://, with no whitespace/control characters or
+ *   embedded credentials.
+ * - Compensation accepts either `compensationCents` (integer cents) or
+ *   `compensationDollars` (number or numeric string like "15" / "15.50").
+ *   0 / null / "" means no compensation (and no mention of compensation).
+ */
+export function normalizeInterviewOffer(input: {
+  url?: unknown;
+  compensationCents?: unknown;
+  compensationDollars?: unknown;
+}): NormalizedInterviewOfferResult {
+  const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+  if (!rawUrl) {
+    return { ok: true, url: null, compensationCents: null };
+  }
+  if (rawUrl.length > MAX_INTERVIEW_URL_LENGTH) {
+    return {
+      ok: false,
+      error: `Interview link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
+    };
+  }
+  if (/[\s\x00-\x1f\x7f]/.test(rawUrl)) {
+    return {
+      ok: false,
+      error: "Interview link cannot contain spaces or line breaks.",
+    };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return {
+      ok: false,
+      error: "Enter a valid http:// or https:// interview link.",
+    };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      ok: false,
+      error: "Interview link must start with http:// or https://.",
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return {
+      ok: false,
+      error: "Interview link cannot include embedded credentials.",
+    };
+  }
+  if (parsed.href.length > MAX_INTERVIEW_URL_LENGTH) {
+    return {
+      ok: false,
+      error: `Interview link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
+    };
+  }
+
+  let compensationCents: number | null = null;
+  if (
+    input.compensationCents !== undefined &&
+    input.compensationCents !== null &&
+    input.compensationCents !== ""
+  ) {
+    const n =
+      typeof input.compensationCents === "number"
+        ? input.compensationCents
+        : Number(input.compensationCents);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+      return {
+        ok: false,
+        error: "Enter a valid non-negative compensation amount.",
+      };
+    }
+    if (n > MAX_INTERVIEW_COMPENSATION_CENTS) {
+      return {
+        ok: false,
+        error: "Compensation amount is too large.",
+      };
+    }
+    compensationCents = n > 0 ? n : null;
+  } else if (
+    input.compensationDollars !== undefined &&
+    input.compensationDollars !== null &&
+    String(input.compensationDollars).trim() !== ""
+  ) {
+    const raw = String(input.compensationDollars).trim().replace(/^\$/, "");
+    if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) {
+      return {
+        ok: false,
+        error: "Enter a valid dollar amount (for example 15 or 15.50).",
+      };
+    }
+    const dollars = Number(raw);
+    if (!Number.isFinite(dollars) || dollars < 0) {
+      return {
+        ok: false,
+        error: "Enter a valid non-negative dollar amount.",
+      };
+    }
+    const cents = Math.round(dollars * 100);
+    if (cents > MAX_INTERVIEW_COMPENSATION_CENTS) {
+      return {
+        ok: false,
+        error: "Compensation amount is too large.",
+      };
+    }
+    compensationCents = cents > 0 ? cents : null;
+  }
+
+  return { ok: true, url: parsed.href, compensationCents };
+}
+
+/** Format positive USD cents as "$15" (whole dollars) or "$15.50". */
+export function formatUsdFromCents(
+  cents: number | null | undefined,
+): string | null {
+  if (typeof cents !== "number" || !Number.isFinite(cents) || cents <= 0)
+    return null;
+  const rounded = Math.round(cents);
+  if (rounded % 100 === 0) {
+    return `$${(rounded / 100).toLocaleString("en-US")}`;
+  }
+  return `$${(rounded / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+/** Extract a safe, validated interview offer from a SurveyForm row (POST only). */
+export function interviewOfferFromForm(form: {
+  kind: string;
+  interviewSignupUrl?: string | null;
+  interviewCompensationCents?: number | null;
+}): InterviewOffer | null {
+  if (form.kind !== "POST" || !form.interviewSignupUrl) return null;
+  const normalized = normalizeInterviewOffer({
+    url: form.interviewSignupUrl,
+    compensationCents: form.interviewCompensationCents ?? null,
+  });
+  if (!normalized.ok || !normalized.url) return null;
+  return {
+    url: normalized.url,
+    compensationCents: normalized.compensationCents,
+  };
+}
+
+/** Pre-submission preview of a form's interview offer (POST only; no URL). */
+export function interviewOfferPreviewFromForm(form: {
+  kind: string;
+  interviewSignupUrl?: string | null;
+  interviewCompensationCents?: number | null;
+}): InterviewOfferPreview | null {
+  const offer = interviewOfferFromForm(form);
+  if (!offer) return null;
+  return { compensationCents: offer.compensationCents };
+}
+
+/**
+ * Notice shown on the survey page before submitting.
+ * Rules: no link -> empty string; no compensation -> no mention of compensation.
+ */
+export function interviewOfferNoticeText(
+  offer: InterviewOfferPreview | InterviewOffer | null | undefined,
+): string {
+  if (!offer) return "";
+  const amount = formatUsdFromCents(offer.compensationCents);
+  if (amount) {
+    return `After you complete this survey, you will receive a link to sign up for an optional follow-up interview (${amount} compensation).`;
+  }
+  return "After you complete this survey, you will receive a link to sign up for an optional follow-up interview.";
+}
+
+/**
+ * Notice included in POST_SURVEY invitation emails.
+ * Rules: no link -> empty string; no compensation -> no mention of compensation.
+ */
+export function interviewOfferEmailNoticeText(
+  offer: InterviewOfferPreview | InterviewOffer | null | undefined,
+): string {
+  if (!offer) return "";
+  const amount = formatUsdFromCents(offer.compensationCents);
+  if (amount) {
+    return `After completing the survey, you will receive a link to sign up for an optional follow-up interview (${amount} compensation).`;
+  }
+  return "After completing the survey, you will receive a link to sign up for an optional follow-up interview.";
+}
+
+/**
+ * Copy for the post-survey completion pop-up (shown only when an offer link is set).
+ * Rules: no compensation -> zero mention of compensation or dollars.
+ */
+export function interviewOfferPopupCopy(offer: InterviewOffer): {
+  title: string;
+  description: string;
+  ctaLabel: string;
+  amount: string | null;
+} {
+  const amount = formatUsdFromCents(offer.compensationCents);
+  return {
+    title: "Thank you for completing the survey!",
+    description: amount
+      ? `You can also sign up for an optional follow-up interview to share more about your experience. Participants receive ${amount} in compensation.`
+      : "You can also sign up for an optional follow-up interview to share more about your experience.",
+    ctaLabel: "Sign up for follow-up interview",
+    amount,
+  };
+}
+
 // ─── Who owes which survey (pure decision logic) ─────────────────────────────
 
 /** The user's latest decision on the ACTIVE consent form, or null for none. */
@@ -67,6 +319,8 @@ export type PromptedPostForm = {
   id: string;
   period: number;
   promptStartedAt: Date | null;
+  /** Optional Quiz IDs: when non-empty, participant must have completed >= 1. */
+  requiredQuizIds?: readonly string[];
 };
 
 export type ConsentHistoryEntry = { decision: string; signedAt: Date };
@@ -79,6 +333,8 @@ export type StudyHistory = {
   firstPreSubmittedAt: Date | null;
   /** Every consent decision they made for the role, on any form version. */
   consentHistory: readonly ConsentHistoryEntry[];
+  /** Distinct Quiz IDs this student has completed (completedAt != null). */
+  completedQuizIds?: ReadonlySet<string>;
 };
 
 /**
@@ -108,19 +364,31 @@ export function decisionAsOf(
  *   decliner who took the optional pre-survey and agrees now doesn't either);
  * - their current decision on the active form is AGREE (still in the study;
  *   also covers a consent version published between periods);
- * - they submitted a pre-survey before the prompt started.
+ * - they submitted a pre-survey before the prompt started;
+ * - if the form specifies `requiredQuizIds`, they completed at least one of
+ *   those quizzes.
  */
 export function isPostSurveyEligible(
   history: StudyHistory,
-  form: Pick<PromptedPostForm, "promptStartedAt">,
+  form: Pick<PromptedPostForm, "promptStartedAt" | "requiredQuizIds">,
 ): boolean {
   if (history.decision !== "AGREE" || !form.promptStartedAt) return false;
   const start = form.promptStartedAt;
-  return (
-    history.firstPreSubmittedAt !== null &&
-    history.firstPreSubmittedAt.getTime() < start.getTime() &&
-    decisionAsOf(history.consentHistory, start) === "AGREE"
-  );
+  if (
+    history.firstPreSubmittedAt === null ||
+    history.firstPreSubmittedAt.getTime() >= start.getTime() ||
+    decisionAsOf(history.consentHistory, start) !== "AGREE"
+  )
+    return false;
+  if (form.requiredQuizIds && form.requiredQuizIds.length > 0) {
+    const completed = history.completedQuizIds;
+    if (
+      !completed ||
+      !form.requiredQuizIds.some((quizId) => completed.has(quizId))
+    )
+      return false;
+  }
+  return true;
 }
 
 /**
@@ -149,9 +417,9 @@ export function pickDuePostSurvey<T extends PromptedPostForm>(
  * eligibility runs on the start time, so turning a later period's prompt off
  * never brings back an earlier campaign someone already said no to.
  */
-export function repromptCampaign<T extends PromptedPostForm>(
-  forms: readonly T[],
-): { form: T; startedAt: Date } | null {
+export function repromptCampaign<
+  T extends Pick<PromptedPostForm, "id" | "period" | "promptStartedAt">,
+>(forms: readonly T[]): { form: T; startedAt: Date } | null {
   let latest: { form: T; startedAt: Date } | null = null;
   for (const form of forms) {
     if (!form.promptStartedAt) continue;

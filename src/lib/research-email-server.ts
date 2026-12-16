@@ -39,7 +39,15 @@ import {
   type RecipientVars,
   type VersionKey,
 } from "@/lib/research-email";
-import { isSurveyPeriod, surveyFormLabel, type SurveyRole } from "@/lib/survey";
+import {
+  interviewOfferEmailNoticeText,
+  interviewOfferFromForm,
+  isSurveyPeriod,
+  parseRequiredQuizIds,
+  surveyFormLabel,
+  type InterviewOffer,
+  type SurveyRole,
+} from "@/lib/survey";
 import { getEnabledSurveyForm, newSurveyToken } from "@/lib/survey-server";
 import { enqueueResearchEmails } from "@/lib/queue";
 
@@ -129,6 +137,8 @@ export type PlannedSurveyForm = {
   formId: string;
   period: number;
   title: string;
+  requiredQuizIds: string[];
+  interviewOffer: InterviewOffer | null;
 };
 
 type RecipientPlan = {
@@ -200,14 +210,22 @@ async function planPostSurveyRecipients(
       );
       continue;
     }
+    const formQuizIds =
+      role === "STUDENT" ? parseRequiredQuizIds(form.requiredQuizIds) : [];
+    const audienceQuizIds = role === "STUDENT" ? audience.quizIds : [];
+    const unionQuizIds = [...new Set([...formQuizIds, ...audienceQuizIds])];
+    const interviewOffer = interviewOfferFromForm(form);
+    const interviewNotice = interviewOfferEmailNoticeText(interviewOffer);
     forms.push({
       role,
       formId: form.id,
       period: form.period,
       title: form.title,
+      requiredQuizIds: formQuizIds,
+      interviewOffer,
     });
 
-    const [users, done, preDone] = await Promise.all([
+    const [users, done, preDone, existingQuizzes] = await Promise.all([
       prisma.user.findMany({
         where: researchParticipantWhere(role),
         select: { id: true, firstName: true, lastName: true, email: true },
@@ -222,16 +240,81 @@ async function planPostSurveyRecipients(
             select: { userId: true },
           })
         : Promise.resolve([]),
+      role === "STUDENT" && formQuizIds.length > 0
+        ? prisma.quiz.findMany({
+            where: { id: { in: formQuizIds } },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
     ]);
+    if (role === "STUDENT" && formQuizIds.length > existingQuizzes.length) {
+      const missingCount = formQuizIds.length - existingQuizzes.length;
+      skipped.push(
+        `${missingCount} required ${missingCount === 1 ? "quiz" : "quizzes"} on “${form.title}” no longer ${missingCount === 1 ? "exists" : "exist"} and will not match any student.`,
+      );
+    }
     const finished = new Set(done.map((d) => d.userId));
     const completedPre = new Set(preDone.map((d) => d.userId));
 
+    const completedQuizzesByUser = new Map<string, Set<string>>();
+    if (role === "STUDENT" && unionQuizIds.length > 0) {
+      const candidateUserIds = users
+        .filter((u) => {
+          if (finished.has(u.id)) return false;
+          if (audience.target === "POOL" && !poolByUser.has(u.id)) return false;
+          if (audience.target === "PRE_COMPLETED" && !completedPre.has(u.id))
+            return false;
+          return true;
+        })
+        .map((u) => u.id);
+      const CHUNK = 500;
+      for (let i = 0; i < candidateUserIds.length; i += CHUNK) {
+        const chunk = candidateUserIds.slice(i, i + CHUNK);
+        const attempts = await prisma.quizAttempt.findMany({
+          where: {
+            completedAt: { not: null },
+            quizId: { in: unionQuizIds },
+            student: { userId: { in: chunk } },
+          },
+          select: {
+            quizId: true,
+            student: { select: { userId: true } },
+          },
+          distinct: ["studentId", "quizId"],
+        });
+        for (const attempt of attempts) {
+          if (!attempt.quizId) continue;
+          const uid = attempt.student.userId;
+          let set = completedQuizzesByUser.get(uid);
+          if (!set) {
+            set = new Set<string>();
+            completedQuizzesByUser.set(uid, set);
+          }
+          set.add(attempt.quizId);
+        }
+      }
+    }
+
+    let skippedByQuiz = 0;
     for (const user of users) {
       if (finished.has(user.id)) continue;
       const entry = poolByUser.get(user.id);
       if (audience.target === "POOL" && !entry) continue;
       if (audience.target === "PRE_COMPLETED" && !completedPre.has(user.id))
         continue;
+      if (formQuizIds.length > 0 || audienceQuizIds.length > 0) {
+        const completed = completedQuizzesByUser.get(user.id);
+        const passesForm =
+          formQuizIds.length === 0 ||
+          formQuizIds.some((qid) => completed?.has(qid));
+        const passesAudience =
+          audienceQuizIds.length === 0 ||
+          audienceQuizIds.some((qid) => completed?.has(qid));
+        if (!passesForm || !passesAudience) {
+          skippedByQuiz++;
+          continue;
+        }
+      }
       const person = {
         firstName: user.firstName,
         lastName: user.lastName,
@@ -245,9 +328,14 @@ async function planPostSurveyRecipients(
         email: entry?.email ?? user.email,
         name: `${user.firstName} ${user.lastName}`.trim(),
         variant: versionKeyFor("POST_SURVEY", person),
-        vars: recipientVars(person, APP_NAME),
+        vars: recipientVars(person, APP_NAME, { interviewNotice }),
         formId: form.id,
       });
+    }
+    if (skippedByQuiz > 0) {
+      skipped.push(
+        `${skippedByQuiz} ${skippedByQuiz === 1 ? "student was" : "students were"} skipped because they have not completed a required quiz.`,
+      );
     }
   }
   return { recipients: dedupeByEmail(recipients), skipped, forms };
@@ -485,7 +573,7 @@ async function planRecipients(
     kind === "COMPENSATION"
       ? "no completed post-survey in the selected periods, or already emailed"
       : kind === "POST_SURVEY"
-        ? "no account in the selected roles, outside the selected group, or already submitted the post-survey"
+        ? "no account in the selected roles, outside the selected group, hasn't completed a required quiz, or already submitted the post-survey"
         : "not in the interview pool for the selected roles and agreement routes";
   return {
     ...plan,

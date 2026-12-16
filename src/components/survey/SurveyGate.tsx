@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SurveyFormView, type SurveyFormData } from "./SurveyFormView";
-import { surveyFormLabel } from "@/lib/survey";
+import { InterviewOfferDialog } from "./InterviewOffer";
+import { surveyFormLabel, type InterviewOffer } from "@/lib/survey";
 
 /** Fired by ConsentGate once a consent decision is saved, so the survey can follow. */
 export const CONSENT_DECIDED_EVENT = "consent:decided";
@@ -60,12 +61,15 @@ export function SurveyGate() {
   const role = session?.user?.role;
   const [due, setDue] = useState<Due | null>(null);
   const [taking, setTaking] = useState(false);
+  const [completedOffer, setCompletedOffer] = useState<InterviewOffer | null>(
+    null,
+  );
   const pathname = usePathname();
-  // Whether a modal is up, read by the navigation re-check (not a render input).
+  // Whether a modal is up, read by the navigation and consent re-checks (not a render input).
   const showing = useRef(false);
   useEffect(() => {
-    showing.current = due !== null;
-  }, [due]);
+    showing.current = due !== null || completedOffer !== null;
+  }, [due, completedOffer]);
 
   const check = useCallback(async (signal?: AbortSignal) => {
     for (const delay of RETRY_DELAYS_MS) {
@@ -107,13 +111,29 @@ export function SurveyGate() {
     if (role !== "STUDENT" && role !== "TEACHER") return;
     const controller = new AbortController();
     if (!showing.current) void check(controller.signal);
-    const onConsent = () => void check(controller.signal);
+    const onConsent = () => {
+      if (!showing.current) void check(controller.signal);
+    };
     window.addEventListener(CONSENT_DECIDED_EVENT, onConsent);
     return () => {
       controller.abort();
       window.removeEventListener(CONSENT_DECIDED_EVENT, onConsent);
     };
   }, [sessionStatus, role, check, pathname]);
+
+  if (completedOffer) {
+    return (
+      <InterviewOfferDialog
+        offer={completedOffer}
+        open
+        onClose={() => {
+          setCompletedOffer(null);
+          // Another survey may follow once the pop-up closes.
+          void check();
+        }}
+      />
+    );
+  }
 
   if (!due) return null;
 
@@ -205,9 +225,13 @@ export function SurveyGate() {
                     questionId: data?.questionId,
                   };
                 setDue(null);
-                // Another survey may follow (e.g. a pre-survey, then the
-                // current period's post-survey).
-                void check();
+                if (data?.interviewOffer?.url) {
+                  setCompletedOffer(data.interviewOffer as InterviewOffer);
+                } else {
+                  // Another survey may follow (e.g. a pre-survey, then the
+                  // current period's post-survey).
+                  void check();
+                }
                 return { ok: true };
               }}
               footer={

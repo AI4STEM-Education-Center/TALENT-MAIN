@@ -48,11 +48,15 @@ import {
   type VersionKey,
 } from "@/lib/research-email";
 import {
+  formatUsdFromCents,
+  interviewOfferEmailNoticeText,
   SURVEY_PERIODS,
   surveyFormLabel,
+  type InterviewOffer,
   type SurveyPeriod,
   type SurveyRole,
 } from "@/lib/survey";
+import { QuizPickerField } from "@/components/admin/surveys/QuizPickerField";
 import { LocalTime } from "@/components/ui/local-time";
 import { formatTimestamp } from "@/lib/format-date";
 
@@ -77,6 +81,8 @@ type Preview = {
     formId: string;
     period: number;
     title: string;
+    requiredQuizIds?: string[];
+    interviewOffer?: InterviewOffer | null;
   }>;
   recipients: Array<{
     name: string;
@@ -561,7 +567,9 @@ export function ResearchEmailComposer({ kind }: { kind: ResearchEmailKind }) {
         versions={draft.versions}
         replyTo={draft.replyTo}
         editKeys={editKeys}
+        editRole={editRole}
         rolePlural={editRoleInfo.plural}
+        forms={preview?.forms ?? []}
         recipients={preview?.recipients ?? []}
       />
 
@@ -823,6 +831,15 @@ function AudienceEditor({
           people={post.people}
           onChange={(people) => onChange({ ...post, people })}
         />
+        {post.roles.includes("STUDENT") && (
+          <QuizPickerField
+            idPrefix="post-survey-email-quizzes"
+            label="Completed quiz filter for students (optional)"
+            description="Only send to students who completed at least one selected quiz. This applies in addition to (AND) any required quizzes already set on the post-survey form itself."
+            selectedIds={post.quizIds ?? []}
+            onChange={(quizIds) => onChange({ ...post, quizIds })}
+          />
+        )}
         <p className="text-xs text-muted-foreground">
           People who already submitted the chosen period&apos;s post-survey (by
           email link or in the app) are skipped, so you can safely schedule
@@ -971,15 +988,36 @@ function RecipientSummary({
               ))}
             </div>
           )}
-          {preview.forms?.map((f) => (
-            <p key={f.formId} className="text-muted-foreground">
-              {f.role === "TEACHER" ? "Teacher" : "Student"} links open the{" "}
-              <span className="font-medium text-foreground">
-                {surveyFormLabel("POST", f.period)}
-              </span>{" "}
-              “{f.title}”.
-            </p>
-          ))}
+          {preview.forms?.map((f) => {
+            const comp = formatUsdFromCents(
+              f.interviewOffer?.compensationCents,
+            );
+            return (
+              <p key={f.formId} className="text-muted-foreground">
+                {f.role === "TEACHER" ? "Teacher" : "Student"} links open the{" "}
+                <span className="font-medium text-foreground">
+                  {surveyFormLabel("POST", f.period)}
+                </span>{" "}
+                “{f.title}”.
+                {f.requiredQuizIds && f.requiredQuizIds.length > 0 && (
+                  <span>
+                    {" "}
+                    Requires completing at least 1 of {
+                      f.requiredQuizIds.length
+                    }{" "}
+                    {f.requiredQuizIds.length === 1 ? "quiz" : "quizzes"}.
+                  </span>
+                )}
+                {f.interviewOffer && (
+                  <span>
+                    {" "}
+                    Email includes follow-up interview notice
+                    {comp ? ` (${comp} compensation)` : " (no compensation)"}.
+                  </span>
+                )}
+              </p>
+            );
+          })}
           {preview.skipped.map((s) => (
             <p key={s} className="text-amber-600 dark:text-amber-400">
               {s}
@@ -1338,14 +1376,18 @@ function PreviewCard({
   versions,
   replyTo,
   editKeys,
+  editRole,
   rolePlural,
+  forms,
   recipients,
 }: {
   kind: ResearchEmailKind;
   versions: ResearchEmailVersions;
   replyTo: string;
   editKeys: VersionKey[];
+  editRole: SurveyRole;
   rolePlural: string;
+  forms: NonNullable<Preview["forms"]>;
   recipients: Preview["recipients"];
 }) {
   const [index, setIndex] = useState(0);
@@ -1353,10 +1395,19 @@ function PreviewCard({
   const current = samples.length ? Math.min(index, samples.length - 1) : 0;
   const sample = samples[current];
   const sampleKey = sample?.variant ?? editKeys[0];
+  const roleForm = forms.find((f) => f.role === editRole);
+  const fallbackInterviewNotice =
+    kind === "POST_SURVEY"
+      ? interviewOfferEmailNoticeText(roleForm?.interviewOffer ?? null)
+      : "";
   const vars = {
     ...(sample?.vars ?? sampleVarsFor(sampleKey)),
     ...(kind === "POST_SURVEY"
-      ? { surveyLink: "https://…/survey/(personal link)" }
+      ? {
+          surveyLink: "https://…/survey/(personal link)",
+          interviewNotice:
+            sample?.vars?.interviewNotice ?? fallbackInterviewNotice,
+        }
       : {}),
   };
   const rendered = renderResearchEmail(versions, sampleKey, vars);
