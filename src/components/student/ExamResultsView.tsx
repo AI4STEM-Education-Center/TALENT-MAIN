@@ -12,6 +12,7 @@ import { isResultPending, type StudentMistakeView } from "@/lib/exam-results";
 import type { CoachEligibilityItem } from "@/lib/wrong-answer-coach-types";
 import type { ResourceSurface } from "@/lib/resource-telemetry";
 import type { SimulationSurface } from "@/lib/simulation-telemetry";
+import { useReplayArea } from "@/components/session-recorder/use-replay-area";
 import { CoachStep } from "./post-quiz/CoachStep";
 import { QuietExitLinks, StepProgress } from "./post-quiz/GuidedChrome";
 import {
@@ -81,6 +82,7 @@ export function ExamResultsView({
     "quiz_results" | "results_page"
   >;
 }) {
+  useReplayArea("post_quiz");
   const ai = useStreamedResults(attemptId, initial);
   const recsPending = isResultPending(ai.recommendationsStatus);
 

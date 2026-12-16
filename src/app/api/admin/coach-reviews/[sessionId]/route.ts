@@ -33,12 +33,15 @@ export async function GET(
     if (!detail) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-    return NextResponse.json({ session: detail });
+    return NextResponse.json(
+      { session: detail },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (err) {
     logApiError("ADMIN_COACH_REVIEW_DETAIL_GET", err);
     return NextResponse.json(
       { error: "Failed to load session detail." },
-      { status: 500 },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 }

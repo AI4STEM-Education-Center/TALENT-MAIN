@@ -7,7 +7,10 @@ import { logApiError } from "@/lib/system-log";
 type Ctx = { params: Promise<{ id: string }> };
 
 const notFound = () =>
-  NextResponse.json({ error: "Not found" }, { status: 404 });
+  NextResponse.json(
+    { error: "Not found" },
+    { status: 404, headers: { "Cache-Control": "private, no-store" } },
+  );
 
 /**
  * GET /api/admin/session-recordings/[id]
@@ -65,7 +68,10 @@ export async function GET(_req: Request, { params }: Ctx) {
     );
   } catch (error) {
     logApiError("SESSION_RECORDING_GET", error);
-    return NextResponse.json({ error: "Failed to load" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to load" },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }
 

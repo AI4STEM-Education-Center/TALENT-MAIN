@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { prisma } from "@/lib/prisma";
 import { requireAdminDataPage } from "@/lib/admin-access";
 import { searchValue, pageNumber } from "@/lib/admin-usage";
 import {
@@ -12,7 +11,10 @@ import {
   formatOffset,
   isReplayArea,
 } from "@/lib/session-recording";
-import { areaWhere, parseAreas } from "@/lib/session-recording-server";
+import {
+  listSessionRecordingsPage,
+  parseAreas,
+} from "@/lib/session-recording-server";
 import { LocalTime } from "@/components/ui/local-time";
 
 const PAGE_SIZE = 50;
@@ -35,44 +37,12 @@ export default async function SessionReplaysPage({
   const requestedArea = searchValue(params.area);
   const area = isReplayArea(requestedArea) ? requestedArea : null;
 
-  const studentWhere = q
-    ? {
-        student: {
-          user: {
-            OR: [
-              { firstName: { contains: q } },
-              { lastName: { contains: q } },
-              { email: { contains: q } },
-            ],
-          },
-        },
-      }
-    : {};
-  const where = { ...studentWhere, ...areaWhere(area) };
-  const [total, recordings] = await Promise.all([
-    prisma.sessionRecording.count({ where }),
-    prisma.sessionRecording.findMany({
-      where,
-      orderBy: { startedAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      select: {
-        id: true,
-        startedAt: true,
-        lastEventAt: true,
-        entryPath: true,
-        deviceType: true,
-        eventCount: true,
-        byteCount: true,
-        areas: true,
-        student: {
-          select: {
-            user: { select: { firstName: true, lastName: true, email: true } },
-          },
-        },
-      },
-    }),
-  ]);
+  const { total, recordings } = await listSessionRecordingsPage({
+    q,
+    area,
+    page,
+    pageSize: PAGE_SIZE,
+  });
 
   const href = (nextPage: number, nextArea: string | null = area) =>
     `/admin/session-replays?${new URLSearchParams({
@@ -161,9 +131,12 @@ export default async function SessionReplaysPage({
                 {recordings.map((row) => (
                   <tr key={row.id} className="border-b last:border-0 align-top">
                     <td className="p-2">
-                      <span className="font-medium">
+                      <Link
+                        href={`/admin/students/${row.studentId}`}
+                        className="font-medium text-primary hover:underline"
+                      >
                         {row.student.user.firstName} {row.student.user.lastName}
-                      </span>
+                      </Link>
                       <p className="text-xs text-muted-foreground">
                         {row.student.user.email}
                       </p>
