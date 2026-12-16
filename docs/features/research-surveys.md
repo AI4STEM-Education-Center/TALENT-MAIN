@@ -2,7 +2,7 @@
 
 Admins manage the study's surveys at **Admin → Surveys** (`/admin/surveys`).
 Each form has a kind (pre-survey or post-survey) and an audience (students or
-teachers). Post-surveys also have a **study period** (1 or 2), because each
+teachers). Post-surveys also have a **study period** (1, 2, or 3), because each
 period of platform use ends with its own post-survey.
 
 ## Which forms are live
@@ -39,7 +39,31 @@ There are two ways to deliver a post-survey:
    - their latest decision on the active consent form is still "agree";
    - they took a pre-survey before the prompt was first turned on;
    - they haven't answered that form yet. A response through an emailed
-     link counts.
+     link counts;
+   - if the form specifies **Required completed quizzes** (student post-surveys
+     only), they have completed at least one of those quizzes (`QuizAttempt`
+     with `completedAt` set, including alternative-version retakes). Once a
+     student finishes a required quiz, the mandatory pop-up appears on their
+     next navigation in the app.
+
+   In **Admin → Post-survey email**, the form's required quizzes apply
+   automatically, and admins can optionally pick additional completed quizzes to
+   further narrow the email send (students must satisfy both filters).
+
+### Post-completion interview link & compensation
+
+Each post-survey form can optionally configure an **interview signup /
+compensation link** and an optional **USD compensation amount**:
+
+- When **no link** is set, nothing is shown on the survey page, nothing is
+  mentioned in post-survey emails, and no pop-up opens after completion.
+- When a **link is set** with **no compensation amount**, the survey page and
+  post-survey email (`{{interviewNotice}}`, automatically appended if omitted
+  from a saved template) mention the optional follow-up interview without
+  mentioning compensation, and a pop-up with the link opens right after
+  submission (both in-app and on the emailed `/survey/[token]` page).
+- When a **link and dollar amount** are both set, the survey page, email
+  notice, and post-completion pop-up all display the dollar amount.
 
    This means someone who joins the study after the prompt starts never gets
    the earlier period's post-survey. That includes a student who declined
@@ -109,8 +133,12 @@ instructor tools until they agree.
   `dismiss` is still used for "No thanks".
 - `GET /api/consent`: now includes `reprompt: { campaignKey, period } | null`.
 - `POST /api/consent/reprompt/dismiss`: "No thanks" on the re-consent prompt.
-- `PATCH /api/admin/surveys/:id`: also accepts `period` (post-surveys only)
-  and `promptInApp`.
+- `PATCH /api/admin/surveys/:id`: also accepts `period` (post-surveys only),
+  `promptInApp`, `requiredQuizIds` (student post-surveys),
+  `interviewSignupUrl`, and `interviewCompensationCents` /
+  `interviewCompensationDollars` (post-surveys).
+- `GET /api/admin/surveys/quizzes`: searchable quiz list with teacher, class,
+  question, and completed attempt counts for the quiz-eligibility pickers.
 
 The decision rules are pure functions in `src/lib/survey.ts`
 (`resolveSurveyGate`, `pickDuePostSurvey`, `isPostSurveyEligible`,
@@ -121,5 +149,6 @@ The decision rules are pure functions in `src/lib/survey.ts`
 
 - Per-form response CSVs include **Survey** (for example "Period 2
   post-survey") and **Study Period** columns.
-- The research dataset export includes `survey_form.period`, `promptInApp` and
-  `promptStartedAt`, and a `consent_reprompt_dismissal.csv` file.
+- The research dataset export includes `survey_form.period`, `promptInApp`,
+  `promptStartedAt`, `requiredQuizIds`, `interviewSignupUrl`, and
+  `interviewCompensationCents`, plus `consent_reprompt_dismissal.csv`.

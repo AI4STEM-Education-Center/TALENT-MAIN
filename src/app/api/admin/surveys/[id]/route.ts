@@ -3,7 +3,9 @@ import { requireAdminApi, requireAdminDataReader } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
 import {
   isSurveyPeriod,
+  normalizeInterviewOffer,
   normalizeSurveyQuestions,
+  parseRequiredQuizIds,
   parseSurveyQuestions,
 } from "@/lib/survey";
 
@@ -22,9 +24,26 @@ export async function GET(_req: NextRequest, { params }: Params) {
     include: { _count: { select: { responses: true, invites: true } } },
   });
   if (!form) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const { sourceText, pdfBucket, pdfKey, _count, questions, ...rest } = form;
+  const {
+    sourceText,
+    pdfBucket,
+    pdfKey,
+    _count,
+    questions,
+    requiredQuizIds,
+    ...rest
+  } = form;
   return NextResponse.json({
     ...rest,
+    requiredQuizIds:
+      rest.kind === "POST" && rest.role === "STUDENT"
+        ? parseRequiredQuizIds(requiredQuizIds)
+        : [],
+    interviewSignupUrl: rest.kind === "POST" ? rest.interviewSignupUrl : null,
+    interviewCompensationCents:
+      rest.kind === "POST" && rest.interviewSignupUrl
+        ? rest.interviewCompensationCents
+        : null,
     questions: parseSurveyQuestions(questions),
     hasPdf: !!pdfKey && !!pdfBucket,
     hasSourceText: !!sourceText?.trim(),
@@ -101,6 +120,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         period?: number;
         promptInApp?: boolean;
         promptStartedAt?: Date;
+        requiredQuizIds?: string;
+        interviewSignupUrl?: string | null;
+        interviewCompensationCents?: number | null;
       } = {};
       if (typeof body.title === "string") {
         const title = body.title.trim().slice(0, 200);
@@ -116,10 +138,64 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         data.errorMessage = null;
       }
 
+      if (body.requiredQuizIds !== undefined) {
+        if (!Array.isArray(body.requiredQuizIds))
+          throw new PatchError("requiredQuizIds must be an array.", 400);
+        const quizIds = parseRequiredQuizIds(body.requiredQuizIds);
+        if (quizIds.length > 0) {
+          if (form.kind !== "POST" || form.role !== "STUDENT")
+            throw new PatchError(
+              "Required quizzes can only be set on student post-surveys.",
+              400,
+            );
+          const existing = await tx.quiz.findMany({
+            where: { id: { in: quizIds } },
+            select: { id: true },
+          });
+          if (existing.length !== quizIds.length)
+            throw new PatchError(
+              "One or more selected quizzes no longer exist.",
+              400,
+            );
+        }
+        data.requiredQuizIds = JSON.stringify(quizIds);
+      }
+
+      if (
+        body.interviewSignupUrl !== undefined ||
+        body.interviewCompensationCents !== undefined ||
+        body.interviewCompensationDollars !== undefined
+      ) {
+        const nextUrl =
+          body.interviewSignupUrl !== undefined
+            ? body.interviewSignupUrl
+            : form.interviewSignupUrl;
+        const nextCents =
+          body.interviewCompensationCents !== undefined
+            ? body.interviewCompensationCents
+            : body.interviewCompensationDollars !== undefined
+              ? undefined
+              : form.interviewCompensationCents;
+        const normalized = normalizeInterviewOffer({
+          url: nextUrl,
+          compensationCents: nextCents,
+          compensationDollars: body.interviewCompensationDollars,
+        });
+        if (!normalized.ok) throw new PatchError(normalized.error, 400);
+        if (form.kind !== "POST" && normalized.url)
+          throw new PatchError(
+            "Interview signup link and compensation can only be set on post-surveys.",
+            400,
+          );
+        data.interviewSignupUrl = form.kind === "POST" ? normalized.url : null;
+        data.interviewCompensationCents =
+          form.kind === "POST" ? normalized.compensationCents : null;
+      }
+
       if (body.period !== undefined && body.period !== form.period) {
         if (form.kind !== "POST" || !isSurveyPeriod(body.period))
           throw new PatchError(
-            "Only post-surveys have a study period (1 or 2).",
+            "Only post-surveys have a study period (1, 2, or 3).",
             400,
           );
         const [responses, invites] = await Promise.all([

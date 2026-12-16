@@ -665,9 +665,17 @@ describe("compensation email", () => {
       },
     });
     expect(
+      (
+        await previewRecipients(
+          "COMPENSATION",
+          audience({ periods: [1, 2], match: "ALL" }),
+        )
+      ).recipients,
+    ).toHaveLength(2);
+    expect(
       (await previewRecipients("COMPENSATION", audience({ match: "ALL" })))
         .recipients,
-    ).toHaveLength(2);
+    ).toHaveLength(0);
     expect(
       (await previewRecipients("COMPENSATION", audience({ match: "ANY" })))
         .recipients,
@@ -971,7 +979,7 @@ describe("compensation email", () => {
         ).status,
       ).toBe(200);
       expect(mockSend.mock.calls[0][0].text).toContain(
-        "the Period 1 post-survey and the Period 2 post-survey (2)",
+        "the Period 1 post-survey, the Period 2 post-survey, and the Period 3 post-survey (3)",
       );
       const created = await campaignPost(
         jsonReq("/api/admin/research-email/campaigns", body),

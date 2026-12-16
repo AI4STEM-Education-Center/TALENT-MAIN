@@ -28,6 +28,7 @@ import {
   Eye,
 } from "lucide-react";
 import {
+  formatUsdFromCents,
   SURVEY_PERIODS,
   SURVEY_ROLE_LABELS,
   surveyFormLabel,
@@ -46,6 +47,10 @@ type FormRow = {
   promptInApp: boolean;
   promptStartedAt: string | null;
   promptAudience: { eligible: number; completed: number } | null;
+  requiredQuizIds: string[];
+  missingRequiredQuizCount?: number;
+  interviewSignupUrl: string | null;
+  interviewCompensationCents: number | null;
   title: string;
   isEnabled: boolean;
   status: string;
@@ -453,6 +458,34 @@ export default function AdminSurveysPage() {
                             Prompting in app
                           </Badge>
                         )}
+                        {f.kind === "POST" && f.interviewSignupUrl && (
+                          <Badge variant="secondary">
+                            {formatUsdFromCents(f.interviewCompensationCents)
+                              ? `Interview link (${formatUsdFromCents(f.interviewCompensationCents)})`
+                              : "Interview link"}
+                          </Badge>
+                        )}
+                        {f.kind === "POST" &&
+                          f.role === "STUDENT" &&
+                          f.requiredQuizIds.length > 0 && (
+                            <Badge variant="outline">
+                              {f.requiredQuizIds.length}{" "}
+                              {f.requiredQuizIds.length === 1
+                                ? "required quiz"
+                                : "required quizzes"}
+                            </Badge>
+                          )}
+                        {f.missingRequiredQuizCount ? (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/50 text-amber-700 dark:text-amber-300"
+                          >
+                            {f.missingRequiredQuizCount} deleted{" "}
+                            {f.missingRequiredQuizCount === 1
+                              ? "quiz"
+                              : "quizzes"}
+                          </Badge>
+                        ) : null}
                         {f.status === "EXTRACTING" && (
                           <Badge variant="secondary">
                             <Loader2 className="mr-1 size-3 animate-spin" />

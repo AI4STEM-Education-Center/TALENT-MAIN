@@ -188,7 +188,7 @@ export function ConsentGate() {
           {status === "reprompt" ? (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                {reprompt?.period === 2
+                {reprompt && reprompt.period >= 2
                   ? "The platform is being used for another study period. "
                   : ""}
                 Earlier, you chose not to take part in the research study. Would

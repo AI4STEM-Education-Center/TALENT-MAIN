@@ -14,11 +14,19 @@ import {
 import { getS3Object } from "@/lib/storage";
 import {
   completedSurveysLabel,
+  normalizePostSurveyAudience,
   renderResearchEmail,
   VERSION_LABELS,
   type VersionKey,
 } from "@/lib/research-email";
 import { parseResearchEmailInput } from "@/lib/research-email-input";
+import {
+  interviewOfferEmailNoticeText,
+  interviewOfferFromForm,
+  SURVEY_PERIODS,
+  type SurveyRole,
+} from "@/lib/survey";
+import { getEnabledSurveyForm } from "@/lib/survey-server";
 import { errorMessage } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -51,26 +59,54 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   const email = parsed.value;
 
+  const postInterviewNoticeByRole: Partial<Record<SurveyRole, string>> = {};
+  if (email.kind === "POST_SURVEY") {
+    const postAudience = normalizePostSurveyAudience(
+      JSON.parse(email.audience),
+    );
+    await Promise.all(
+      (["STUDENT", "TEACHER"] as const).map(async (role) => {
+        const form = await getEnabledSurveyForm(
+          "POST",
+          role,
+          postAudience.period ?? undefined,
+        );
+        postInterviewNoticeByRole[role] = form
+          ? interviewOfferEmailNoticeText(interviewOfferFromForm(form))
+          : "";
+      }),
+    );
+  }
+
   const sample = {
     name: `${session.user.firstName} ${session.user.lastName}`.trim(),
     firstName: session.user.firstName,
     lastName: session.user.lastName,
     appName: APP_NAME,
     ...(email.kind === "COMPENSATION"
-      ? { completedSurveys: completedSurveysLabel([1, 2]), completedCount: "2" }
+      ? {
+          completedSurveys: completedSurveysLabel([...SURVEY_PERIODS]),
+          completedCount: String(SURVEY_PERIODS.length),
+        }
       : {}),
     surveyLink: `${appOrigin(req)}/survey/example-link`,
   };
-  const varsFor = (key: VersionKey): Record<string, string> => ({
-    ...sample,
-    role: key.startsWith("TEACHER") ? "Teacher" : "Student",
-    ...(key.endsWith("_SURVEY")
-      ? { agreedPlace: "the pre-survey", consentLevel: "" }
-      : {
-          agreedPlace: "the IRB consent form",
-          consentLevel: "Interview with audio-only recording",
-        }),
-  });
+  const varsFor = (key: VersionKey): Record<string, string> => {
+    const role: SurveyRole = key.startsWith("TEACHER") ? "TEACHER" : "STUDENT";
+    return {
+      ...sample,
+      role: role === "TEACHER" ? "Teacher" : "Student",
+      ...(email.kind === "POST_SURVEY"
+        ? { interviewNotice: postInterviewNoticeByRole[role] ?? "" }
+        : {}),
+      ...(key.endsWith("_SURVEY")
+        ? { agreedPlace: "the pre-survey", consentLevel: "" }
+        : {
+            agreedPlace: "the IRB consent form",
+            consentLevel: "Interview with audio-only recording",
+          }),
+    };
+  };
 
   try {
     const [override, attachments] = await Promise.all([

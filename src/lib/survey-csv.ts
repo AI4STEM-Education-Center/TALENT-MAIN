@@ -60,7 +60,7 @@ function questionHeader(q: SurveyQuestion, index: number): string {
 /**
  * One line per response; one column per answerable question, in form order.
  * `form` (when given) adds the survey and study-period columns, so files from
- * the period 1 and period 2 post-surveys stay distinguishable once merged.
+ * different study-period post-surveys stay distinguishable once merged.
  */
 export function buildSurveyResponsesCsv(
   questions: readonly SurveyQuestion[],

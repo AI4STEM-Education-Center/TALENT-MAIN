@@ -6,15 +6,21 @@ import {
   SurveyFormView,
   type SurveyFormData,
 } from "@/components/survey/SurveyFormView";
+import {
+  InterviewOfferDialog,
+  InterviewOfferInlineCard,
+} from "@/components/survey/InterviewOffer";
+import type { InterviewOffer } from "@/lib/survey";
 
 type State =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "done" }
+  | { status: "done"; interviewOffer: InterviewOffer | null }
   | { status: "ready"; name: string; form: SurveyFormData };
 
 export function SurveyLinkClient({ token }: { token: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [showOfferPopup, setShowOfferPopup] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,7 +37,10 @@ export function SurveyLinkClient({ token }: { token: string }) {
             message: data?.error ?? "This survey link could not be opened.",
           });
         } else if (data.submitted || !data.form) {
-          setState({ status: "done" });
+          setState({
+            status: "done",
+            interviewOffer: data.interviewOffer ?? null,
+          });
         } else {
           setState({ status: "ready", name: data.name, form: data.form });
         }
@@ -63,6 +72,12 @@ export function SurveyLinkClient({ token }: { token: string }) {
         <p className="text-sm text-muted-foreground">
           Your response has been recorded. You can close this page.
         </p>
+        <InterviewOfferInlineCard offer={state.interviewOffer} />
+        <InterviewOfferDialog
+          offer={state.interviewOffer}
+          open={showOfferPopup && state.interviewOffer !== null}
+          onClose={() => setShowOfferPopup(false)}
+        />
       </div>
     );
 
@@ -89,7 +104,9 @@ export function SurveyLinkClient({ token }: { token: string }) {
               error: data?.error ?? "Could not submit the survey.",
               questionId: data?.questionId,
             };
-          setState({ status: "done" });
+          const offer: InterviewOffer | null = data?.interviewOffer ?? null;
+          setState({ status: "done", interviewOffer: offer });
+          if (offer) setShowOfferPopup(true);
           return { ok: true };
         }}
       />

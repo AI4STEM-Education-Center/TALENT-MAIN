@@ -13,15 +13,18 @@ import { isEmailAddress } from "@/lib/email-purposes";
 import {
   isOtherAnswer,
   validateSurveyAnswers,
+  type InterviewOfferPreview,
   type SurveyAnswers,
   type SurveyQuestion,
 } from "@/lib/survey";
+import { InterviewOfferBanner } from "./InterviewOffer";
 
 export type SurveyFormData = {
   id: string;
   title: string;
   description: string;
   questions: SurveyQuestion[];
+  interviewOfferPreview?: InterviewOfferPreview | null;
 };
 
 export type InterviewChoice = { optIn: boolean; email: string };
@@ -156,6 +159,8 @@ export function SurveyFormView({
           </p>
         )}
       </div>
+
+      <InterviewOfferBanner offer={form.interviewOfferPreview} />
 
       {form.questions.map((q) => {
         if (q.type === "section") {

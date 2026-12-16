@@ -11,8 +11,10 @@ import {
 } from "@/lib/consent-fields";
 import {
   isSurveyPeriod,
-  surveyFormLabel,
   isSurveyRole,
+  parseRequiredQuizIds,
+  SURVEY_PERIODS,
+  surveyFormLabel,
   type SurveyPeriod,
   type SurveyRole,
 } from "@/lib/survey";
@@ -439,6 +441,12 @@ export type PostSurveyAudience = {
    * with an enabled form for each role.
    */
   period: SurveyPeriod | null;
+  /**
+   * Optional student quiz-completion filter: when non-empty, only students who
+   * completed at least one selected quiz are emailed (applied in addition to
+   * any required quizzes configured on the post-survey form itself).
+   */
+  quizIds: string[];
   /** Emails or user IDs; when non-empty, only these people get the email. */
   people: string[];
   studentUsage?: StudentUsageFilter;
@@ -450,7 +458,7 @@ export type CompensationMatch = (typeof COMPENSATION_MATCHES)[number];
 export type CompensationAudience = {
   /** Always ["STUDENT"] — compensation is for students only. */
   roles: SurveyRole[];
-  /** Non-empty; defaults to both study periods. */
+  /** Non-empty; defaults to all study periods. */
   periods: SurveyPeriod[];
   /** ANY = at least one selected period; ALL = every selected period. */
   match: CompensationMatch;
@@ -472,10 +480,10 @@ export function normalizeCompensationAudience(
     ...new Set(
       (Array.isArray(r.periods) ? r.periods : []).filter(isSurveyPeriod),
     ),
-  ].sort();
+  ].sort((a, b) => a - b);
   return {
     roles: ["STUDENT"],
-    periods: periods.length ? periods : [1, 2],
+    periods: periods.length ? periods : [...SURVEY_PERIODS],
     match: r.match === "ALL" ? "ALL" : "ANY",
     excludePreviouslyEmailed: r.excludePreviouslyEmailed !== false,
     people: parsePeople(r.people),
@@ -499,10 +507,12 @@ export function normalizeAudience(
 
 /** Completed post-surveys, in study order, suitable for a thank-you sentence. */
 export function completedSurveysLabel(periods: number[]): string {
-  return [...new Set(periods.filter(isSurveyPeriod))]
-    .sort()
-    .map((period) => `the ${surveyFormLabel("POST", period)}`)
-    .join(" and ");
+  const labels = [...new Set(periods.filter(isSurveyPeriod))]
+    .sort((a, b) => a - b)
+    .map((period) => `the ${surveyFormLabel("POST", period)}`);
+  if (labels.length <= 1) return labels[0] ?? "";
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(", ")}, and ${labels[labels.length - 1]}`;
 }
 
 export const MAX_AUDIENCE_PEOPLE = 200;
@@ -595,6 +605,7 @@ export function normalizePostSurveyAudience(
     roles: roles.length ? [...new Set(roles)] : ["STUDENT"],
     target,
     period: isSurveyPeriod(r.period) ? r.period : null,
+    quizIds: parseRequiredQuizIds(r.quizIds),
     people: parsePeople(r.people),
     studentUsage: normalizeStudentUsage(r.studentUsage),
   };
@@ -684,6 +695,12 @@ export const RESEARCH_EMAIL_VARIABLES: ReadonlyArray<{
     description: "Personal post-survey link — opens without signing in",
     kinds: ["POST_SURVEY"],
   },
+  {
+    name: "interviewNotice",
+    description:
+      "Follow-up interview notice from the selected post-survey (blank when no link is set; includes compensation amount only when set)",
+    kinds: ["POST_SURVEY"],
+  },
 ];
 
 export type RecipientVars = Record<string, string>;
@@ -712,6 +729,11 @@ export function recipientVars(
   };
 }
 
+const INTERVIEW_NOTICE_PLACEHOLDER = /\{\{\s*interviewNotice\s*\}\}/;
+const INTERVIEW_NOTICE_LINE =
+  /^[ \t]*\{\{\s*interviewNotice\s*\}\}[ \t]*\r?\n(?:\r?\n)?/gm;
+const SURVEY_LINK_PLACEHOLDER = /\{\{\s*surveyLink\s*\}\}/;
+
 /** Render one recipient's message from the version they get. */
 export function renderResearchEmail(
   versions: Partial<Record<string, EmailVersion>>,
@@ -719,11 +741,40 @@ export function renderResearchEmail(
   vars: RecipientVars,
 ): { subject: string; text: string } {
   const version = versions[key] ?? { subject: "", body: "" };
+  const notice = (vars.interviewNotice ?? "").trim();
+  const hasPlaceholder = INTERVIEW_NOTICE_PLACEHOLDER.test(version.body);
+  const renderVars = hasPlaceholder
+    ? { ...vars, interviewNotice: notice }
+    : vars;
+  let bodyTemplate = version.body;
+  if (hasPlaceholder && !notice) {
+    // Strip only the standalone {{interviewNotice}} line (and one trailing blank line)
+    // without disturbing intentional spacing elsewhere in the admin's message.
+    bodyTemplate = bodyTemplate.replace(INTERVIEW_NOTICE_LINE, "");
+  } else if (!hasPlaceholder && notice) {
+    // For legacy saved templates without {{interviewNotice}}, insert right before
+    // the paragraph containing {{surveyLink}} so it stays above any sign-off.
+    const linkMatch = SURVEY_LINK_PLACEHOLDER.exec(bodyTemplate);
+    if (linkMatch) {
+      const before = bodyTemplate.slice(0, linkMatch.index);
+      const paraBreak = before.lastIndexOf("\n\n");
+      const insertAt = paraBreak === -1 ? 0 : paraBreak + 2;
+      bodyTemplate =
+        bodyTemplate.slice(0, insertAt) +
+        `${notice}\n\n` +
+        bodyTemplate.slice(insertAt);
+    } else {
+      bodyTemplate = bodyTemplate.trimEnd()
+        ? `${bodyTemplate.trimEnd()}\n\n${notice}`
+        : notice;
+    }
+  }
+  const text = renderTemplate(bodyTemplate, renderVars);
   return {
-    subject: renderTemplate(version.subject.trim(), vars)
+    subject: renderTemplate(version.subject.trim(), renderVars)
       .replace(/[\r\n]+/g, " ")
       .trim(),
-    text: renderTemplate(version.body, vars),
+    text,
   };
 }
 
@@ -882,6 +933,8 @@ ${INTERVIEW_CLOSING}`,
 
 We'd appreciate a few minutes of your time for a short survey about your experience with {{appName}}. This is for research purposes only, to help us improve the platform.
 
+{{interviewNotice}}
+
 ${POST_SURVEY_LINK}`,
     },
     TEACHER: {
@@ -889,6 +942,8 @@ ${POST_SURVEY_LINK}`,
       body: `Hi {{firstName}},
 
 We'd appreciate a few minutes of your time for a short survey about your experience teaching with {{appName}}. This is for research purposes only, to help us improve the platform.
+
+{{interviewNotice}}
 
 ${POST_SURVEY_LINK}`,
     },
