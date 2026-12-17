@@ -97,7 +97,10 @@ export async function POST(req: NextRequest) {
       ...sample,
       role: role === "TEACHER" ? "Teacher" : "Student",
       ...(email.kind === "POST_SURVEY"
-        ? { interviewNotice: postInterviewNoticeByRole[role] ?? "" }
+        ? {
+            compensationNotice: postInterviewNoticeByRole[role] ?? "",
+            interviewNotice: postInterviewNoticeByRole[role] ?? "",
+          }
         : {}),
       ...(key.endsWith("_SURVEY")
         ? { agreedPlace: "the pre-survey", consentLevel: "" }

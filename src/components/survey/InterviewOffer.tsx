@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Gift, MessageSquare } from "lucide-react";
+import { ExternalLink, Gift } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,10 +18,13 @@ import {
   type InterviewOfferPreview,
 } from "@/lib/survey";
 
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
+
 /**
- * Shown on a post-survey page (in-app modal and emailed link page) before
- * submission when an interview signup link is configured. Shows the dollar
- * amount only when compensation is set; never mentions compensation otherwise.
+ * Shown on a student post-survey page (in-app modal and emailed link page)
+ * before submission when a compensation form link is configured.
  */
 export function InterviewOfferBanner({
   offer,
@@ -30,43 +33,31 @@ export function InterviewOfferBanner({
 }) {
   const notice = interviewOfferNoticeText(offer);
   if (!notice) return null;
-  const hasComp = Boolean(
-    offer?.compensationCents && offer.compensationCents > 0,
-  );
   return (
     <div className="flex items-start gap-2.5 rounded-md border border-primary/25 bg-primary/5 p-3 text-sm">
-      {hasComp ? (
-        <Gift className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-      ) : (
-        <MessageSquare
-          className="mt-0.5 size-4 shrink-0 text-primary"
-          aria-hidden
-        />
-      )}
+      <Gift className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
       <p className="text-foreground">{notice}</p>
     </div>
   );
 }
 
-function isSafeHttpUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url);
-}
-
 /**
- * Pop-up shown immediately after completing a post-survey when an interview
- * signup/booking link is configured on that form.
+ * Pop-up shown immediately after completing a student post-survey when a
+ * compensation form link is configured on that form.
  */
 export function InterviewOfferDialog({
   offer,
   open,
   onClose,
+  emailed = false,
 }: {
   offer: InterviewOffer | null;
   open: boolean;
   onClose: () => void;
+  emailed?: boolean;
 }) {
   if (!offer || !isSafeHttpUrl(offer.url)) return null;
-  const copy = interviewOfferPopupCopy(offer);
+  const copy = interviewOfferPopupCopy(offer, { emailed });
   return (
     <Dialog
       open={open}
@@ -104,19 +95,22 @@ export function InterviewOfferDialog({
 
 /**
  * Inline fallback card shown on the public post-survey "Thank you!" screen so
- * dismissing the pop-up or reloading the page doesn't lose the signup link.
+ * dismissing the pop-up or reloading the page doesn't lose the compensation
+ * form link.
  */
 export function InterviewOfferInlineCard({
   offer,
+  emailed = false,
 }: {
   offer: InterviewOffer | null;
+  emailed?: boolean;
 }) {
   if (!offer || !isSafeHttpUrl(offer.url)) return null;
-  const copy = interviewOfferPopupCopy(offer);
+  const copy = interviewOfferPopupCopy(offer, { emailed });
   return (
     <div className="mt-4 w-full max-w-md space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-4 text-left">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">Optional follow-up interview</p>
+        <p className="text-sm font-semibold">Compensation form</p>
         {copy.amount && (
           <Badge variant="secondary">{copy.amount} compensation</Badge>
         )}

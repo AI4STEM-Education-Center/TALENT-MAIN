@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.35 - 2026-12-18
+
+- Updated student post-survey compensation notices, pop-ups, emails, and admin settings to refer directly to the post-survey compensation form, added durable automatic post-completion emails containing the compensation form link (with idempotent backfill for earlier submissions), and added an administrator CSV export of students eligible for post-survey compensation verification.
+
 ## v0.0.34 - 2026-12-18
 
 - Added a unified administrator student activity timeline and post-quiz session replay filter so staff and researchers can inspect a student's quizzes, recommendations, coach chats, simulations, surveys, and session replays in one view.

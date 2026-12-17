@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
         where: { id: formId },
         select: {
           kind: true,
+          role: true,
           interviewSignupUrl: true,
           interviewCompensationCents: true,
         },
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
         interviewOffer: answeredForm
           ? interviewOfferFromForm(answeredForm)
           : null,
+        compensationEmailQueued: false,
       });
     }
     return NextResponse.json(
@@ -117,5 +119,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     interviewOffer: interviewOfferFromForm(form),
+    compensationEmailQueued: result.compensationEmailQueued,
   });
 }

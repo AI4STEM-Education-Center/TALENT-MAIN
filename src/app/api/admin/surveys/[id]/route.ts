@@ -33,15 +33,13 @@ export async function GET(_req: NextRequest, { params }: Params) {
     requiredQuizIds,
     ...rest
   } = form;
+  const isStudentPost = rest.kind === "POST" && rest.role === "STUDENT";
   return NextResponse.json({
     ...rest,
-    requiredQuizIds:
-      rest.kind === "POST" && rest.role === "STUDENT"
-        ? parseRequiredQuizIds(requiredQuizIds)
-        : [],
-    interviewSignupUrl: rest.kind === "POST" ? rest.interviewSignupUrl : null,
+    requiredQuizIds: isStudentPost ? parseRequiredQuizIds(requiredQuizIds) : [],
+    interviewSignupUrl: isStudentPost ? rest.interviewSignupUrl : null,
     interviewCompensationCents:
-      rest.kind === "POST" && rest.interviewSignupUrl
+      isStudentPost && rest.interviewSignupUrl
         ? rest.interviewCompensationCents
         : null,
     questions: parseSurveyQuestions(questions),
@@ -182,14 +180,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           compensationDollars: body.interviewCompensationDollars,
         });
         if (!normalized.ok) throw new PatchError(normalized.error, 400);
-        if (form.kind !== "POST" && normalized.url)
+        const isStudentPost = form.kind === "POST" && form.role === "STUDENT";
+        if (!isStudentPost && normalized.url)
           throw new PatchError(
-            "Interview signup link and compensation can only be set on post-surveys.",
+            "Compensation form links can only be set on student post-surveys.",
             400,
           );
-        data.interviewSignupUrl = form.kind === "POST" ? normalized.url : null;
-        data.interviewCompensationCents =
-          form.kind === "POST" ? normalized.compensationCents : null;
+        data.interviewSignupUrl = isStudentPost ? normalized.url : null;
+        data.interviewCompensationCents = isStudentPost
+          ? normalized.compensationCents
+          : null;
       }
 
       if (body.period !== undefined && body.period !== form.period) {

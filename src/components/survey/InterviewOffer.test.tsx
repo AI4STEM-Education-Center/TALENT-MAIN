@@ -24,8 +24,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("InterviewOffer components", () => {
-  it("renders nothing when no offer is configured", async () => {
+describe("Compensation form offer components", () => {
+  it("renders nothing when no compensation link is configured", async () => {
     await act(async () =>
       root.render(
         <>
@@ -39,7 +39,7 @@ describe("InterviewOffer components", () => {
     expect(document.body.textContent).toBe("");
   });
 
-  it("shows dollar compensation in banner, inline card, and popup when set", async () => {
+  it("shows dollar compensation and compensation form CTA (never follow-up interview)", async () => {
     const offer = {
       url: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
       compensationCents: 1500,
@@ -48,12 +48,16 @@ describe("InterviewOffer components", () => {
       root.render(
         <>
           <InterviewOfferBanner offer={offer} />
-          <InterviewOfferInlineCard offer={offer} />
-          <InterviewOfferDialog offer={offer} open onClose={() => {}} />
+          <InterviewOfferInlineCard offer={offer} emailed />
+          <InterviewOfferDialog offer={offer} emailed open onClose={() => {}} />
         </>,
       ),
     );
-    expect(document.body.textContent).toContain("$15 compensation");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("$15 compensation");
+    expect(text).toContain("Open compensation form");
+    expect(text).toContain("emailed you a copy");
+    expect(text).not.toMatch(/follow-up interview/i);
     const links = [...document.body.querySelectorAll("a")];
     expect(links.length).toBeGreaterThanOrEqual(2);
     for (const a of links) {
@@ -64,7 +68,7 @@ describe("InterviewOffer components", () => {
     }
   });
 
-  it("never mentions compensation or dollars when compensation is unset", async () => {
+  it("omits dollar figure when unset and omits emailed copy note when emailed=false", async () => {
     const offer = {
       url: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
       compensationCents: null,
@@ -73,14 +77,21 @@ describe("InterviewOffer components", () => {
       root.render(
         <>
           <InterviewOfferBanner offer={offer} />
-          <InterviewOfferInlineCard offer={offer} />
-          <InterviewOfferDialog offer={offer} open onClose={() => {}} />
+          <InterviewOfferInlineCard offer={offer} emailed={false} />
+          <InterviewOfferDialog
+            offer={offer}
+            emailed={false}
+            open
+            onClose={() => {}}
+          />
         </>,
       ),
     );
     const text = document.body.textContent ?? "";
-    expect(text).toContain("follow-up interview");
-    expect(text).not.toMatch(/compensation|\$/i);
+    expect(text).toContain("Open compensation form");
+    expect(text).not.toContain("$");
+    expect(text).not.toContain("emailed you a copy");
+    expect(text).not.toMatch(/follow-up interview/i);
     const links = [...document.body.querySelectorAll("a")];
     expect(links.length).toBeGreaterThanOrEqual(2);
   });

@@ -6,6 +6,7 @@
 
 import {
   formatAnswer,
+  formatUsdFromCents,
   surveyFormLabel,
   type SurveyAnswers,
   type SurveyQuestion,
@@ -140,6 +141,102 @@ export function buildPoolCsv(entries: readonly PoolEntry[]): string {
         csvTimestamp(e.irbAgreedAt),
         csvTimestamp(e.surveyAgreedAt),
         e.userId ?? "",
+      ]),
+    );
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+export type CompensationVerificationRow = {
+  responseId: string;
+  submittedAt: Date | string;
+  source: string;
+  userId: string | null;
+  studentName: string;
+  firstName: string;
+  lastName: string;
+  accountEmail: string;
+  submittedEmail: string;
+  ugaId: string;
+  classes: string[];
+  period: number;
+  surveyTitle: string;
+  formCompensationCents: number | null;
+  formCompensationUrl: string | null;
+  completedRequiredQuizzes: string[];
+  hasRequiredQuizFilter: boolean;
+  compensationEmailStatus: string | null;
+  compensationEmailSentAt: Date | string | null;
+  emailedCompensationUrl: string | null;
+  irbAgreed: boolean;
+};
+
+/**
+ * One row per completed student post-survey submission, for verifying
+ * eligibility against the external compensation form.
+ */
+export function buildCompensationVerificationCsv(
+  rows: readonly CompensationVerificationRow[],
+): string {
+  const lines = [
+    csvRow([
+      "Student Name",
+      "First Name",
+      "Last Name",
+      "Account Email",
+      "Submitted Email",
+      "User ID",
+      "UGA ID",
+      "Classes",
+      "Study Period",
+      "Survey",
+      "Survey Title",
+      "Form Compensation Amount",
+      "Form Compensation Link",
+      "Submitted At (UTC)",
+      "Source",
+      "Completed Required Quizzes",
+      "Compensation Email Status",
+      "Compensation Email Sent At (UTC)",
+      "Emailed Compensation Link",
+      "IRB Agreed",
+      "Response ID",
+    ]),
+  ];
+  for (const r of rows) {
+    const emailStatus =
+      r.compensationEmailStatus === "SENT"
+        ? "Sent"
+        : r.compensationEmailStatus === "PENDING"
+          ? "Pending"
+          : r.compensationEmailStatus === "FAILED"
+            ? "Failed"
+            : r.formCompensationUrl
+              ? "Not sent"
+              : "No link configured";
+    lines.push(
+      csvRow([
+        r.studentName,
+        r.firstName,
+        r.lastName,
+        r.accountEmail,
+        r.submittedEmail,
+        r.userId ?? "",
+        r.ugaId,
+        r.classes.join("; "),
+        String(r.period),
+        surveyFormLabel("POST", r.period),
+        r.surveyTitle,
+        formatUsdFromCents(r.formCompensationCents) ?? "",
+        r.formCompensationUrl ?? "",
+        csvTimestamp(r.submittedAt),
+        r.source === "LINK" ? "Email link" : "Signed in",
+        r.hasRequiredQuizFilter ? r.completedRequiredQuizzes.join("; ") : "N/A",
+        emailStatus,
+        csvTimestamp(r.compensationEmailSentAt),
+        r.emailedCompensationUrl ?? "",
+        r.irbAgreed ? "Yes" : "No",
+        r.responseId,
       ]),
     );
   }
