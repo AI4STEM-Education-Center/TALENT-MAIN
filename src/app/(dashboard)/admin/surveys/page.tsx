@@ -26,6 +26,7 @@ import {
   Users,
   BellRing,
   Eye,
+  Download,
 } from "lucide-react";
 import {
   formatUsdFromCents,
@@ -284,6 +285,11 @@ export default function AdminSurveysPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" asChild>
+            <a href="/api/admin/surveys/compensation-export" download>
+              <Download className="size-4" /> Export compensation list (CSV)
+            </a>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
             <Link href="/admin/research-pool">
               <Users className="size-4" /> Research pool
             </Link>
@@ -458,13 +464,15 @@ export default function AdminSurveysPage() {
                             Prompting in app
                           </Badge>
                         )}
-                        {f.kind === "POST" && f.interviewSignupUrl && (
-                          <Badge variant="secondary">
-                            {formatUsdFromCents(f.interviewCompensationCents)
-                              ? `Interview link (${formatUsdFromCents(f.interviewCompensationCents)})`
-                              : "Interview link"}
-                          </Badge>
-                        )}
+                        {f.kind === "POST" &&
+                          f.role === "STUDENT" &&
+                          f.interviewSignupUrl && (
+                            <Badge variant="secondary">
+                              {formatUsdFromCents(f.interviewCompensationCents)
+                                ? `Compensation (${formatUsdFromCents(f.interviewCompensationCents)})`
+                                : "Compensation form"}
+                            </Badge>
+                          )}
                         {f.kind === "POST" &&
                           f.role === "STUDENT" &&
                           f.requiredQuizIds.length > 0 && (
@@ -557,6 +565,18 @@ export default function AdminSurveysPage() {
                             <Table2 className="size-4" /> Responses
                           </Link>
                         </Button>
+                        {f.kind === "POST" &&
+                          f.role === "STUDENT" &&
+                          f.responseCount > 0 && (
+                            <Button size="sm" variant="outline" asChild>
+                              <a
+                                href={`/api/admin/surveys/compensation-export?formId=${f.id}`}
+                                download
+                              >
+                                <Download className="size-4" /> Compensation CSV
+                              </a>
+                            </Button>
+                          )}
                         {f.hasPdf && (
                           <Button size="sm" variant="ghost" asChild>
                             <a

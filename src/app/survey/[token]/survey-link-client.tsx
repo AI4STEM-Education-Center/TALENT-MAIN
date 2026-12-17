@@ -15,7 +15,7 @@ import type { InterviewOffer } from "@/lib/survey";
 type State =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "done"; interviewOffer: InterviewOffer | null }
+  | { status: "done"; interviewOffer: InterviewOffer | null; emailed: boolean }
   | { status: "ready"; name: string; form: SurveyFormData };
 
 export function SurveyLinkClient({ token }: { token: string }) {
@@ -40,6 +40,7 @@ export function SurveyLinkClient({ token }: { token: string }) {
           setState({
             status: "done",
             interviewOffer: data.interviewOffer ?? null,
+            emailed: Boolean(data.compensationEmailSent),
           });
         } else {
           setState({ status: "ready", name: data.name, form: data.form });
@@ -72,9 +73,13 @@ export function SurveyLinkClient({ token }: { token: string }) {
         <p className="text-sm text-muted-foreground">
           Your response has been recorded. You can close this page.
         </p>
-        <InterviewOfferInlineCard offer={state.interviewOffer} />
+        <InterviewOfferInlineCard
+          offer={state.interviewOffer}
+          emailed={state.emailed}
+        />
         <InterviewOfferDialog
           offer={state.interviewOffer}
+          emailed={state.emailed}
           open={showOfferPopup && state.interviewOffer !== null}
           onClose={() => setShowOfferPopup(false)}
         />
@@ -105,7 +110,11 @@ export function SurveyLinkClient({ token }: { token: string }) {
               questionId: data?.questionId,
             };
           const offer: InterviewOffer | null = data?.interviewOffer ?? null;
-          setState({ status: "done", interviewOffer: offer });
+          setState({
+            status: "done",
+            interviewOffer: offer,
+            emailed: Boolean(data?.compensationEmailQueued),
+          });
           if (offer) setShowOfferPopup(true);
           return { ok: true };
         }}

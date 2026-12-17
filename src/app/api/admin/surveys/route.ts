@@ -83,13 +83,14 @@ export async function GET() {
         const missingRequiredQuizCount = reqIds.filter(
           (qid) => !existingQuizIds.has(qid),
         ).length;
+        const isStudentPost = f.kind === "POST" && f.role === "STUDENT";
         return {
           ...f,
           requiredQuizIds: reqIds,
           missingRequiredQuizCount,
-          interviewSignupUrl: f.kind === "POST" ? f.interviewSignupUrl : null,
+          interviewSignupUrl: isStudentPost ? f.interviewSignupUrl : null,
           interviewCompensationCents:
-            f.kind === "POST" && f.interviewSignupUrl
+            isStudentPost && f.interviewSignupUrl
               ? f.interviewCompensationCents
               : null,
           hasPdf: !!pdfKey,

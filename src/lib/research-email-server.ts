@@ -328,7 +328,10 @@ async function planPostSurveyRecipients(
         email: entry?.email ?? user.email,
         name: `${user.firstName} ${user.lastName}`.trim(),
         variant: versionKeyFor("POST_SURVEY", person),
-        vars: recipientVars(person, APP_NAME, { interviewNotice }),
+        vars: recipientVars(person, APP_NAME, {
+          compensationNotice: interviewNotice,
+          interviewNotice,
+        }),
         formId: form.id,
       });
     }

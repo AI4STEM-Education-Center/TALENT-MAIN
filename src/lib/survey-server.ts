@@ -12,6 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { getActiveConsentVersion } from "@/lib/consent";
 import { isEmailAddress } from "@/lib/email-purposes";
 import {
+  interviewOfferFromForm,
   interviewOfferPreviewFromForm,
   isSurveyRole,
   parseRequiredQuizIds,
@@ -20,6 +21,7 @@ import {
   repromptCampaign,
   resolveSurveyGate,
   shouldRepromptConsent,
+  surveyFormLabel,
   validateSurveyAnswers,
   type InterviewOfferPreview,
   type IrbDecision,
@@ -28,6 +30,7 @@ import {
   type SurveyQuestion,
   type SurveyRole,
 } from "@/lib/survey";
+import { enqueueSurveyCompensationEmails } from "@/lib/queue";
 
 /**
  * The enabled form for a (kind, role), or null when the admin hasn't enabled
@@ -464,16 +467,35 @@ export async function findSurveyInvite(token: string) {
 }
 
 export type RecordResult =
-  | { ok: true; responseId: string; duplicate: boolean }
+  | {
+      ok: true;
+      responseId: string;
+      duplicate: boolean;
+      compensationEmailQueued: boolean;
+    }
   | { ok: false; status: number; error: string; questionId?: string };
 
 /**
  * Validate and store one submission. A second submission for the same person
  * and form is treated as success (a double-click or a retried request), never
  * as a second response.
+ *
+ * When a student completes a POST survey with a compensation form link
+ * configured, a durable SurveyCompensationEmailDelivery row is created
+ * atomically with the response and enqueued best-effort for background
+ * delivery (with the worker sweeper as backstop).
  */
 export async function recordSurveyResponse(input: {
-  form: { id: string; kind: string; role: string; questions: string };
+  form: {
+    id: string;
+    kind: string;
+    role: string;
+    period: number;
+    title: string;
+    questions: string;
+    interviewSignupUrl: string | null;
+    interviewCompensationCents: number | null;
+  };
   userId: string | null;
   name: string;
   email: string;
@@ -512,13 +534,24 @@ export async function recordSurveyResponse(input: {
       where: { formId: input.form.id, userId: input.userId },
       select: { id: true },
     });
-    if (existing) return { ok: true, responseId: existing.id, duplicate: true };
+    if (existing)
+      return {
+        ok: true,
+        responseId: existing.id,
+        duplicate: true,
+        compensationEmailQueued: false,
+      };
   }
 
   const irbAgreed =
     input.userId && isSurveyRole(input.form.role)
       ? await hasIrbAgreement(input.userId, input.form.role)
       : false;
+
+  const compensationOffer = interviewOfferFromForm(input.form);
+  const recipientEmail = input.email.trim().slice(0, 254);
+  const shouldQueueCompensationEmail =
+    compensationOffer !== null && isEmailAddress(recipientEmail);
 
   try {
     const created = await prisma.surveyResponse.create({
@@ -534,10 +567,48 @@ export async function recordSurveyResponse(input: {
         source: input.source,
         nameSnapshot: input.name.slice(0, 200),
         emailSnapshot: input.email.slice(0, 254),
+        ...(shouldQueueCompensationEmail && compensationOffer
+          ? {
+              compensationEmail: {
+                create: {
+                  formId: input.form.id,
+                  userId: input.userId,
+                  recipient: recipientEmail,
+                  recipientName: input.name.slice(0, 200),
+                  surveyLabel: surveyFormLabel(
+                    input.form.kind,
+                    input.form.period,
+                  ),
+                  surveyTitle: input.form.title.slice(0, 200),
+                  compensationUrl: compensationOffer.url,
+                  compensationCents: compensationOffer.compensationCents,
+                },
+              },
+            }
+          : {}),
       },
-      select: { id: true },
+      select: {
+        id: true,
+        compensationEmail: { select: { id: true } },
+      },
     });
-    return { ok: true, responseId: created.id, duplicate: false };
+    if (created.compensationEmail) {
+      try {
+        enqueueSurveyCompensationEmails([created.compensationEmail.id]);
+      } catch (err) {
+        // The row is already PENDING in SQLite; the worker sweeper will pick it up.
+        console.warn(
+          "[Survey] Failed to enqueue compensation email (will be swept):",
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+    return {
+      ok: true,
+      responseId: created.id,
+      duplicate: false,
+      compensationEmailQueued: created.compensationEmail !== null,
+    };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002" && input.userId) {
       const existing = await prisma.surveyResponse.findFirst({
@@ -545,7 +616,12 @@ export async function recordSurveyResponse(input: {
         select: { id: true },
       });
       if (existing)
-        return { ok: true, responseId: existing.id, duplicate: true };
+        return {
+          ok: true,
+          responseId: existing.id,
+          duplicate: true,
+          compensationEmailQueued: false,
+        };
     }
     throw error;
   }

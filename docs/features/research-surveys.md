@@ -50,20 +50,32 @@ There are two ways to deliver a post-survey:
    automatically, and admins can optionally pick additional completed quizzes to
    further narrow the email send (students must satisfy both filters).
 
-### Post-completion interview link & compensation
+### Post-survey compensation form, automatic email & verification export
 
-Each post-survey form can optionally configure an **interview signup /
-compensation link** and an optional **USD compensation amount**:
+Each **student post-survey** form can optionally configure a **compensation form
+link** and an optional **USD dollar amount**:
 
 - When **no link** is set, nothing is shown on the survey page, nothing is
-  mentioned in post-survey emails, and no pop-up opens after completion.
-- When a **link is set** with **no compensation amount**, the survey page and
-  post-survey email (`{{interviewNotice}}`, automatically appended if omitted
-  from a saved template) mention the optional follow-up interview without
-  mentioning compensation, and a pop-up with the link opens right after
-  submission (both in-app and on the emailed `/survey/[token]` page).
-- When a **link and dollar amount** are both set, the survey page, email
-  notice, and post-completion pop-up all display the dollar amount.
+  mentioned in post-survey emails, no pop-up opens after completion, and no
+  automatic completion email is sent.
+- When a **link is set** (with or without a dollar amount), the survey page and
+  post-survey invitation email (`{{compensationNotice}}`, automatically inserted
+  above `{{surveyLink}}` if omitted from a saved template; legacy
+  `{{interviewNotice}}` placeholders remain supported) directly tell the student
+  they will receive the compensation form link after completing the survey (and
+  show the dollar amount when set).
+- Right after submitting the post-survey (both in-app and via `/survey/[token]`),
+  a pop-up opens with the **Open compensation form** link, AND a durable
+  `SurveyCompensationEmailDelivery` row is created atomically with the response
+  so the background worker automatically emails the student a copy of the link
+  (snapshotting the URL and amount at submit time).
+- Admins and research scientists can download a **Compensation list CSV**
+  (`GET /api/admin/surveys/compensation-export`, per form or across all student
+  post-surveys) listing one row per completed student post-survey submission
+  with account email, submitted email, UGA ID, enrolled classes, completed
+  required quizzes, and compensation email delivery status so claims can be
+  verified. Admins can also backfill missing compensation emails for earlier
+  submissions via `POST /api/admin/surveys/:id/compensation-emails/backfill`.
 
    This means someone who joins the study after the prompt starts never gets
    the earlier period's post-survey. That includes a student who declined
@@ -137,8 +149,12 @@ instructor tools until they agree.
   `promptInApp`, `requiredQuizIds` (student post-surveys),
   `interviewSignupUrl`, and `interviewCompensationCents` /
   `interviewCompensationDollars` (post-surveys).
-- `GET /api/admin/surveys/quizzes`: searchable quiz list with teacher, class,
-  question, and completed attempt counts for the quiz-eligibility pickers.
+- `GET /api/admin/surveys/compensation-export`: downloads the student
+  post-survey compensation verification CSV (supports `?formId=`, `?period=`,
+  and `?onlyWithCompensationLink=1`).
+- `POST /api/admin/surveys/:id/compensation-emails/backfill`: idempotently
+  queues compensation link emails for existing student post-survey responses
+  that don't yet have one.
 
 The decision rules are pure functions in `src/lib/survey.ts`
 (`resolveSurveyGate`, `pickDuePostSurvey`, `isPostSurveyEligible`,

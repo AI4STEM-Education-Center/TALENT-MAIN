@@ -1011,8 +1011,8 @@ function RecipientSummary({
                 {f.interviewOffer && (
                   <span>
                     {" "}
-                    Email includes follow-up interview notice
-                    {comp ? ` (${comp} compensation)` : " (no compensation)"}.
+                    Email mentions compensation form
+                    {comp ? ` (${comp})` : ""}.
                   </span>
                 )}
               </p>
@@ -1396,17 +1396,21 @@ function PreviewCard({
   const sample = samples[current];
   const sampleKey = sample?.variant ?? editKeys[0];
   const roleForm = forms.find((f) => f.role === editRole);
-  const fallbackInterviewNotice =
+  const fallbackCompensationNotice =
     kind === "POST_SURVEY"
       ? interviewOfferEmailNoticeText(roleForm?.interviewOffer ?? null)
       : "";
+  const resolvedCompensationNotice =
+    sample?.vars?.compensationNotice ??
+    sample?.vars?.interviewNotice ??
+    fallbackCompensationNotice;
   const vars = {
     ...(sample?.vars ?? sampleVarsFor(sampleKey)),
     ...(kind === "POST_SURVEY"
       ? {
           surveyLink: "https://…/survey/(personal link)",
-          interviewNotice:
-            sample?.vars?.interviewNotice ?? fallbackInterviewNotice,
+          compensationNotice: resolvedCompensationNotice,
+          interviewNotice: resolvedCompensationNotice,
         }
       : {}),
   };

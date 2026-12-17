@@ -2259,9 +2259,9 @@ model SurveyForm {
   promptStartedAt DateTime?
   /// POST (STUDENT) only: JSON array of Quiz IDs; when non-empty, only students who completed at least one selected quiz are eligible.
   requiredQuizIds String    @default("[]")
-  /// POST only: optional interview signup/booking link shown in a pop-up after survey completion.
+  /// POST (STUDENT) only: optional compensation form link shown in a pop-up and emailed after survey completion.
   interviewSignupUrl         String?
-  /// POST only: optional interview compensation amount in whole cents (e.g. 1500 = $15). Null when unset or no compensation.
+  /// POST (STUDENT) only: optional post-survey compensation amount in whole cents (e.g. 1500 = $15). Null when unset.
   interviewCompensationCents Int?
   title           String
   description     String    @default("")
@@ -2304,12 +2304,42 @@ model SurveyResponse {
   emailSnapshot  String
   submittedAt    DateTime   @default(now())
 
+  compensationEmail SurveyCompensationEmailDelivery?
+
   // One response per person per form (SQLite treats NULL userIds as distinct,
   // so link responses from deleted accounts never collide).
   @@unique([formId, userId])
   @@index([formId, submittedAt])
   @@index([userId, kind])
   @@index([interviewOptIn])
+}
+
+// Automatic post-completion compensation email sent once per student POST
+// survey response when the form has a compensation link configured. Snapshots
+// the compensation URL and dollar amount at submission time so later form
+// edits don't alter what a respondent was promised.
+model SurveyCompensationEmailDelivery {
+  id                String         @id @default(cuid())
+  responseId        String         @unique
+  response          SurveyResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  formId            String
+  userId            String?
+  recipient         String
+  recipientName     String
+  surveyLabel       String
+  surveyTitle       String
+  compensationUrl   String
+  compensationCents Int?
+  status            String         @default("PENDING") // "PENDING" | "SENT" | "FAILED"
+  attempts          Int            @default(0)
+  lastError         String?
+  nextAttemptAt     DateTime       @default(now())
+  claimedAt         DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime       @default(now())
+
+  @@index([formId, status])
+  @@index([status, nextAttemptAt])
 }
 
 // "No thanks" on the optional pre-survey prompt (users without IRB agreement),
