@@ -601,19 +601,49 @@ describe("compensation emails", () => {
     expect(input.versions.STUDENT?.body).not.toContain("surveyLink");
   });
 
-  it("renders interviewNotice in POST_SURVEY templates and appends for legacy drafts", () => {
+  it("renders compensationNotice and legacy interviewNotice exactly once and inserts for legacy drafts", () => {
     const withPlaceholder = DEFAULT_RESEARCH_EMAIL_VERSIONS.POST_SURVEY;
     const notice =
-      "After completing the survey, you will receive a link to sign up for an optional follow-up interview ($15 compensation).";
+      "After completing the survey, you will receive a link to the compensation form to claim your $15 compensation.";
 
     const renderedWithNotice = renderResearchEmail(withPlaceholder, "STUDENT", {
       firstName: "Alex",
       appName: "AI4Talent",
       surveyLink: "https://ai4talent.org/survey/abc",
+      compensationNotice: notice,
       interviewNotice: notice,
     });
-    expect(renderedWithNotice.text).toContain(notice);
-    expect(renderedWithNotice.text).not.toContain("{{interviewNotice}}");
+    expect(renderedWithNotice.text.split(notice).length - 1).toBe(1);
+    expect(renderedWithNotice.text).not.toContain("{{compensationNotice}}");
+
+    // Legacy saved DB vars that only carry `interviewNotice` still populate {{compensationNotice}} once
+    const fromLegacyVarOnly = renderResearchEmail(withPlaceholder, "STUDENT", {
+      firstName: "Alex",
+      appName: "AI4Talent",
+      surveyLink: "https://ai4talent.org/survey/abc",
+      interviewNotice: notice,
+    });
+    expect(fromLegacyVarOnly.text.split(notice).length - 1).toBe(1);
+
+    // Legacy template using {{interviewNotice}} also renders once
+    const legacyPlaceholderDraft = {
+      STUDENT: {
+        subject: "Survey",
+        body: "Hi {{firstName}},\n\n{{interviewNotice}}\n\n{{surveyLink}}",
+      },
+    };
+    const renderedLegacy = renderResearchEmail(
+      legacyPlaceholderDraft,
+      "STUDENT",
+      {
+        firstName: "Alex",
+        surveyLink: "https://ai4talent.org/survey/abc",
+        compensationNotice: notice,
+      },
+    );
+    expect(renderedLegacy.text).toBe(
+      `Hi Alex,\n\n${notice}\n\nhttps://ai4talent.org/survey/abc`,
+    );
 
     const renderedWithoutNotice = renderResearchEmail(
       withPlaceholder,
@@ -622,12 +652,11 @@ describe("compensation emails", () => {
         firstName: "Alex",
         appName: "AI4Talent",
         surveyLink: "https://ai4talent.org/survey/abc",
-        interviewNotice: "",
+        compensationNotice: "",
       },
     );
-    expect(renderedWithoutNotice.text).not.toContain("interview");
     expect(renderedWithoutNotice.text).not.toContain("compensation");
-    expect(renderedWithoutNotice.text).not.toContain("{{interviewNotice}}");
+    expect(renderedWithoutNotice.text).not.toContain("{{compensationNotice}}");
     expect(renderedWithoutNotice.text).not.toContain("\n\n\n");
 
     const legacyDraft = {
@@ -639,7 +668,7 @@ describe("compensation emails", () => {
     const appended = renderResearchEmail(legacyDraft, "STUDENT", {
       firstName: "Alex",
       surveyLink: "https://ai4talent.org/survey/abc",
-      interviewNotice: notice,
+      compensationNotice: notice,
     });
     expect(appended.text).toBe(
       `Hi Alex,\n\n${notice}\n\nYour link:\nhttps://ai4talent.org/survey/abc\n\nBest,\nTeam`,
@@ -648,24 +677,24 @@ describe("compensation emails", () => {
     const unchanged = renderResearchEmail(legacyDraft, "STUDENT", {
       firstName: "Alex",
       surveyLink: "https://ai4talent.org/survey/abc",
-      interviewNotice: "",
+      compensationNotice: "",
     });
     expect(unchanged.text).toBe(
       "Hi Alex,\n\nYour link:\nhttps://ai4talent.org/survey/abc\n\nBest,\nTeam",
     );
 
-    // Removing an empty {{interviewNotice}} preserves intentional extra spacing elsewhere
+    // Removing an empty {{compensationNotice}} preserves intentional extra spacing elsewhere
     const customSpacing = {
       STUDENT: {
         subject: "Survey",
-        body: "Hi {{firstName}},\n\n\nIntentional gap.\n\n{{interviewNotice}}\n\n{{surveyLink}}",
+        body: "Hi {{firstName}},\n\n\nIntentional gap.\n\n{{compensationNotice}}\n\n{{surveyLink}}",
       },
     };
     expect(
       renderResearchEmail(customSpacing, "STUDENT", {
         firstName: "Alex",
         surveyLink: "https://ai4talent.org/survey/abc",
-        interviewNotice: "",
+        compensationNotice: "",
       }).text,
     ).toBe(
       "Hi Alex,\n\n\nIntentional gap.\n\nhttps://ai4talent.org/survey/abc",

@@ -122,13 +122,13 @@ export function normalizeInterviewOffer(input: {
   if (rawUrl.length > MAX_INTERVIEW_URL_LENGTH) {
     return {
       ok: false,
-      error: `Interview link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
+      error: `Compensation form link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
     };
   }
   if (/[\s\x00-\x1f\x7f]/.test(rawUrl)) {
     return {
       ok: false,
-      error: "Interview link cannot contain spaces or line breaks.",
+      error: "Compensation form link cannot contain spaces or line breaks.",
     };
   }
   let parsed: URL;
@@ -137,25 +137,25 @@ export function normalizeInterviewOffer(input: {
   } catch {
     return {
       ok: false,
-      error: "Enter a valid http:// or https:// interview link.",
+      error: "Enter a valid http:// or https:// compensation form link.",
     };
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return {
       ok: false,
-      error: "Interview link must start with http:// or https://.",
+      error: "Compensation form link must start with http:// or https://.",
     };
   }
   if (parsed.username || parsed.password) {
     return {
       ok: false,
-      error: "Interview link cannot include embedded credentials.",
+      error: "Compensation form link cannot include embedded credentials.",
     };
   }
   if (parsed.href.length > MAX_INTERVIEW_URL_LENGTH) {
     return {
       ok: false,
-      error: `Interview link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
+      error: `Compensation form link must be at most ${MAX_INTERVIEW_URL_LENGTH} characters.`,
     };
   }
 
@@ -230,13 +230,19 @@ export function formatUsdFromCents(
   })}`;
 }
 
-/** Extract a safe, validated interview offer from a SurveyForm row (POST only). */
+/** Extract a safe, validated post-survey compensation offer from a SurveyForm row (student POST only). */
 export function interviewOfferFromForm(form: {
   kind: string;
+  role: string;
   interviewSignupUrl?: string | null;
   interviewCompensationCents?: number | null;
 }): InterviewOffer | null {
-  if (form.kind !== "POST" || !form.interviewSignupUrl) return null;
+  if (
+    form.kind !== "POST" ||
+    form.role !== "STUDENT" ||
+    !form.interviewSignupUrl
+  )
+    return null;
   const normalized = normalizeInterviewOffer({
     url: form.interviewSignupUrl,
     compensationCents: form.interviewCompensationCents ?? null,
@@ -248,9 +254,10 @@ export function interviewOfferFromForm(form: {
   };
 }
 
-/** Pre-submission preview of a form's interview offer (POST only; no URL). */
+/** Pre-submission preview of a form's compensation offer (student POST only; no URL). */
 export function interviewOfferPreviewFromForm(form: {
   kind: string;
+  role: string;
   interviewSignupUrl?: string | null;
   interviewCompensationCents?: number | null;
 }): InterviewOfferPreview | null {
@@ -260,8 +267,8 @@ export function interviewOfferPreviewFromForm(form: {
 }
 
 /**
- * Notice shown on the survey page before submitting.
- * Rules: no link -> empty string; no compensation -> no mention of compensation.
+ * Notice shown on the post-survey page before submitting.
+ * Rules: no link -> empty string (no compensation, no mention).
  */
 export function interviewOfferNoticeText(
   offer: InterviewOfferPreview | InterviewOffer | null | undefined,
@@ -269,14 +276,14 @@ export function interviewOfferNoticeText(
   if (!offer) return "";
   const amount = formatUsdFromCents(offer.compensationCents);
   if (amount) {
-    return `After you complete this survey, you will receive a link to sign up for an optional follow-up interview (${amount} compensation).`;
+    return `After you complete this survey, you will receive a link to the compensation form to claim your ${amount} compensation.`;
   }
-  return "After you complete this survey, you will receive a link to sign up for an optional follow-up interview.";
+  return "After you complete this survey, you will receive a link to the compensation form.";
 }
 
 /**
  * Notice included in POST_SURVEY invitation emails.
- * Rules: no link -> empty string; no compensation -> no mention of compensation.
+ * Rules: no link -> empty string (no compensation, no mention).
  */
 export function interviewOfferEmailNoticeText(
   offer: InterviewOfferPreview | InterviewOffer | null | undefined,
@@ -284,30 +291,71 @@ export function interviewOfferEmailNoticeText(
   if (!offer) return "";
   const amount = formatUsdFromCents(offer.compensationCents);
   if (amount) {
-    return `After completing the survey, you will receive a link to sign up for an optional follow-up interview (${amount} compensation).`;
+    return `After completing the survey, you will receive a link to the compensation form to claim your ${amount} compensation.`;
   }
-  return "After completing the survey, you will receive a link to sign up for an optional follow-up interview.";
+  return "After completing the survey, you will receive a link to the compensation form.";
 }
 
 /**
- * Copy for the post-survey completion pop-up (shown only when an offer link is set).
- * Rules: no compensation -> zero mention of compensation or dollars.
+ * Copy for the post-survey completion pop-up (shown only when a compensation
+ * form link is set). Only mentions an emailed copy when `emailed` is true.
  */
-export function interviewOfferPopupCopy(offer: InterviewOffer): {
+export function interviewOfferPopupCopy(
+  offer: InterviewOffer,
+  options: { emailed?: boolean } = {},
+): {
   title: string;
   description: string;
   ctaLabel: string;
   amount: string | null;
 } {
   const amount = formatUsdFromCents(offer.compensationCents);
+  const main = amount
+    ? `Please fill out the compensation form using the link below to claim your ${amount} compensation.`
+    : "Please fill out the compensation form using the link below.";
+  const emailNote = options.emailed
+    ? " We have also emailed you a copy of this link in case you need it later."
+    : "";
   return {
     title: "Thank you for completing the survey!",
-    description: amount
-      ? `You can also sign up for an optional follow-up interview to share more about your experience. Participants receive ${amount} in compensation.`
-      : "You can also sign up for an optional follow-up interview to share more about your experience.",
-    ctaLabel: "Sign up for follow-up interview",
+    description: `${main}${emailNote}`,
+    ctaLabel: "Open compensation form",
     amount,
   };
+}
+
+/**
+ * Subject and plain-text body for the automatic post-completion compensation
+ * email sent right after a student finishes a post-survey with a link set.
+ */
+export function compensationCompletionEmailContent(input: {
+  recipientName: string;
+  appName: string;
+  surveyLabel: string;
+  surveyTitle: string;
+  compensationUrl: string;
+  compensationCents: number | null;
+}): { subject: string; text: string } {
+  const firstName = input.recipientName.trim().split(/\s+/)[0] || "there";
+  const amount = formatUsdFromCents(input.compensationCents);
+  const subject = amount
+    ? `Your ${input.appName} ${amount} post-survey compensation form`
+    : `Your ${input.appName} post-survey compensation form`;
+  const claimLine = amount
+    ? `To claim your ${amount} compensation, please complete the compensation form using the link below:`
+    : "Please complete the compensation form using the link below:";
+  const text = `Hi ${firstName},
+
+Thank you for completing the ${input.surveyLabel} (${input.surveyTitle}) for ${input.appName}.
+
+${claimLine}
+${input.compensationUrl}
+
+If you already submitted the compensation form from the pop-up right after the survey, you do not need to submit it again.
+
+Best,
+${input.appName} Research Team`;
+  return { subject, text };
 }
 
 // ─── Who owes which survey (pure decision logic) ─────────────────────────────

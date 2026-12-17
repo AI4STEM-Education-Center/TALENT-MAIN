@@ -1,10 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Download, Loader2 } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Mail } from "lucide-react";
 import {
   formatAnswer,
   surveyFormLabel,
@@ -12,6 +12,8 @@ import {
   type SurveyQuestion,
 } from "@/lib/survey";
 import { LocalTime } from "@/components/ui/local-time";
+import { useAdminCanEdit } from "@/components/admin/use-admin-can-edit";
+import { useAlert, useConfirm } from "@/components/ui/confirm-dialog";
 
 type ResponseRow = {
   id: string;
@@ -32,10 +34,12 @@ type Data = {
     kind: string;
     role: string;
     period: number;
+    hasCompensationLink?: boolean;
   };
   questions: SurveyQuestion[];
   responses: ResponseRow[];
   total: number;
+  missingCompensationEmailCount?: number;
 };
 
 export default function SurveyResponsesPage({
@@ -44,26 +48,72 @@ export default function SurveyResponsesPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const canEdit = useAdminCanEdit();
+  const confirm = useConfirm();
+  const alert = useAlert();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [backfilling, setBackfilling] = useState(false);
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const res = await fetch(`/api/admin/surveys/${id}/responses`, {
+          cache: "no-store",
+          signal,
+        });
+        if (!res.ok) throw new Error("Could not load responses.");
+        const body: Data = await res.json();
+        if (!signal?.aborted) setData(body);
+      } catch (cause: unknown) {
+        if (!signal?.aborted)
+          setError(cause instanceof Error ? cause.message : "Unknown error.");
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/admin/surveys/${id}/responses`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Could not load responses.");
-        const body: Data = await res.json();
-        if (!controller.signal.aborted) setData(body);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : "Unknown error.");
-      });
+    void load(controller.signal);
     return () => controller.abort();
-  }, [id]);
+  }, [load]);
+
+  async function backfillCompensationEmails() {
+    if (!data) return;
+    const count = data.missingCompensationEmailCount ?? 0;
+    const ok = await confirm({
+      title: `Send compensation form link to ${count} ${count === 1 ? "student" : "students"}?`,
+      description:
+        "Queues the automatic post-survey compensation link email for every student who already completed this post-survey and has not yet been emailed. Students who already received one are skipped.",
+      confirmText: "Send emails",
+    });
+    if (!ok) return;
+    setBackfilling(true);
+    try {
+      const res = await fetch(
+        `/api/admin/surveys/${id}/compensation-emails/backfill`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.error ?? "Could not queue emails.");
+      }
+      const body = await res.json();
+      await alert({
+        title: "Compensation emails queued",
+        description: `Queued ${body.queued} compensation link ${body.queued === 1 ? "email" : "emails"}.${body.skippedInvalidEmail ? ` ${body.skippedInvalidEmail} skipped due to missing/invalid email.` : ""}`,
+      });
+      await load();
+    } catch (cause: unknown) {
+      await alert({
+        title: "Couldn't queue emails",
+        description: cause instanceof Error ? cause.message : "Unknown error.",
+      });
+    } finally {
+      setBackfilling(false);
+    }
+  }
 
   if (error) return <p className="p-6 text-sm text-destructive">{error}</p>;
   if (!data)
@@ -98,11 +148,17 @@ export default function SurveyResponsesPage({
               : ""}
           </p>
         </div>
-        <Button asChild disabled={data.total === 0}>
-          <a href={`/api/admin/surveys/${id}/responses?format=csv`}>
-            <Download className="size-4" /> Export CSV
-          </a>
-        </Button>
+        <SurveyResponsesActions
+          id={id}
+          form={data.form}
+          total={data.total}
+          canEdit={canEdit}
+          missingCompensationEmailCount={
+            data.missingCompensationEmailCount ?? 0
+          }
+          backfilling={backfilling}
+          onBackfill={() => void backfillCompensationEmails()}
+        />
       </div>
 
       <div className="overflow-x-auto rounded-md border">
@@ -170,6 +226,60 @@ export default function SurveyResponsesPage({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function SurveyResponsesActions({
+  id,
+  form,
+  total,
+  canEdit,
+  missingCompensationEmailCount,
+  backfilling,
+  onBackfill,
+}: {
+  id: string;
+  form: Data["form"];
+  total: number;
+  canEdit: boolean;
+  missingCompensationEmailCount: number;
+  backfilling: boolean;
+  onBackfill: () => void;
+}) {
+  const isStudentPost = form.kind === "POST" && form.role === "STUDENT";
+  const showBackfill =
+    canEdit &&
+    isStudentPost &&
+    Boolean(form.hasCompensationLink) &&
+    missingCompensationEmailCount > 0;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {showBackfill && (
+        <Button variant="secondary" disabled={backfilling} onClick={onBackfill}>
+          {backfilling ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Mail className="size-4" />
+          )}
+          Email compensation link ({missingCompensationEmailCount})
+        </Button>
+      )}
+      {isStudentPost && (
+        <Button variant="outline" asChild disabled={total === 0}>
+          <a
+            href={`/api/admin/surveys/compensation-export?formId=${id}`}
+            download
+          >
+            <Download className="size-4" /> Export compensation list (CSV)
+          </a>
+        </Button>
+      )}
+      <Button asChild disabled={total === 0}>
+        <a href={`/api/admin/surveys/${id}/responses?format=csv`} download>
+          <Download className="size-4" /> Export CSV
+        </a>
+      </Button>
     </div>
   );
 }

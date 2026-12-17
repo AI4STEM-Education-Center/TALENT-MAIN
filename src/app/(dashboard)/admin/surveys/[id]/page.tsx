@@ -213,24 +213,24 @@ export default function SurveyEditorPage({
       if (!ok) return;
     }
 
-    const offerPayload =
-      form.kind === "POST"
-        ? {
-            interviewSignupUrl: interviewSignupUrl.trim(),
-            interviewCompensationDollars:
-              interviewSignupUrl.trim() && hasCompensation
-                ? compensationDollars.trim()
-                : "",
-          }
-        : {};
-    if (form.kind === "POST") {
+    const isStudentPost = form.kind === "POST" && form.role === "STUDENT";
+    const offerPayload = isStudentPost
+      ? {
+          interviewSignupUrl: interviewSignupUrl.trim(),
+          interviewCompensationDollars:
+            interviewSignupUrl.trim() && hasCompensation
+              ? compensationDollars.trim()
+              : "",
+        }
+      : {};
+    if (isStudentPost) {
       const checkOffer = normalizeInterviewOffer({
         url: interviewSignupUrl,
         compensationDollars: hasCompensation ? compensationDollars : "",
       });
       if (!checkOffer.ok) {
         await alert({
-          title: "Invalid interview offer settings",
+          title: "Invalid compensation form settings",
           description: checkOffer.error,
         });
         return;
@@ -316,13 +316,13 @@ export default function SurveyEditorPage({
       </div>
     );
 
-  const normalizedDraftOffer =
-    form.kind === "POST"
-      ? normalizeInterviewOffer({
-          url: interviewSignupUrl,
-          compensationDollars: hasCompensation ? compensationDollars : "",
-        })
-      : { ok: true as const, url: null, compensationCents: null };
+  const isStudentPost = form.kind === "POST" && form.role === "STUDENT";
+  const normalizedDraftOffer = isStudentPost
+    ? normalizeInterviewOffer({
+        url: interviewSignupUrl,
+        compensationDollars: hasCompensation ? compensationDollars : "",
+      })
+    : { ok: true as const, url: null, compensationCents: null };
   const draftOffer: InterviewOffer | null =
     normalizedDraftOffer.ok && normalizedDraftOffer.url
       ? {
@@ -478,6 +478,7 @@ export default function SurveyEditorPage({
             />
             <InterviewOfferDialog
               offer={previewOffer}
+              emailed
               open={previewOffer !== null}
               onClose={() => setPreviewOffer(null)}
             />
@@ -522,24 +523,26 @@ export default function SurveyEditorPage({
             </CardContent>
           </Card>
 
-          {form.kind === "POST" && (
+          {isStudentPost && (
             <Card>
               <CardContent className="space-y-5 pt-6">
                 <div className="space-y-3">
                   <div>
                     <h2 className="text-base font-semibold">
-                      Post-completion interview link &amp; compensation
+                      Post-survey compensation form &amp; amount
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      Optional. When a link is set, participants see a notice on
-                      the survey page and in post-survey emails, and a pop-up
-                      with this link opens right after they submit. Leave the
-                      link blank to hide both the pop-up and any mention.
+                      Optional. When a compensation form link is set, students
+                      see a notice on the survey page and in post-survey emails,
+                      a pop-up with the link opens immediately after they
+                      submit, and a copy of the link is emailed to them
+                      automatically. Leave the link blank for no compensation
+                      and no mention.
                     </p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="interview-signup-url">
-                      Interview signup / compensation form link (optional)
+                      Compensation form link (optional)
                     </Label>
                     <Input
                       id="interview-signup-url"
@@ -571,7 +574,7 @@ export default function SurveyEditorPage({
                             setDirty(true);
                           }}
                         />
-                        Offer compensation for the follow-up interview
+                        Specify compensation dollar amount
                       </label>
                       {hasCompensation && (
                         <div className="max-w-xs space-y-1 pl-6">
@@ -622,8 +625,8 @@ export default function SurveyEditorPage({
                             draftOffer.compensationCents,
                           ) && (
                             <p className="italic">
-                              No compensation set — compensation will not be
-                              mentioned anywhere.
+                              No dollar amount set — the compensation form link
+                              will be shown without a dollar figure.
                             </p>
                           )}
                         </div>
@@ -632,18 +635,16 @@ export default function SurveyEditorPage({
                   )}
                 </div>
 
-                {form.role === "STUDENT" && (
-                  <QuizPickerField
-                    idPrefix="survey-required-quizzes"
-                    label="Required completed quizzes (optional)"
-                    description="When one or more quizzes are selected, only students who completed at least one selected quiz (including alternative retakes) will receive this post-survey pop-up or post-survey emails. Leave unchecked to include all eligible students."
-                    selectedIds={requiredQuizIds}
-                    onChange={(next) => {
-                      setRequiredQuizIds(next);
-                      setDirty(true);
-                    }}
-                  />
-                )}
+                <QuizPickerField
+                  idPrefix="survey-required-quizzes"
+                  label="Required completed quizzes (optional)"
+                  description="When one or more quizzes are selected, only students who completed at least one selected quiz (including alternative retakes) will receive this post-survey pop-up or post-survey emails. Leave unchecked to include all eligible students."
+                  selectedIds={requiredQuizIds}
+                  onChange={(next) => {
+                    setRequiredQuizIds(next);
+                    setDirty(true);
+                  }}
+                />
               </CardContent>
             </Card>
           )}

@@ -42,6 +42,9 @@ import {
   RESEARCH_EMAILS_QUEUE,
   type ResearchEmailJobPayload,
   enqueueResearchEmails,
+  SURVEY_COMPENSATION_EMAILS_QUEUE,
+  type SurveyCompensationEmailJobPayload,
+  enqueueSurveyCompensationEmails,
   enqueueBackup,
   type BackupJobPayload,
   enqueueMessageEmails,
@@ -94,6 +97,11 @@ import {
   findStrandedResearchEmails,
   runResearchEmailScheduler,
 } from "./lib/research-email-server";
+import {
+  deliverSurveyCompensationEmail,
+  failExhaustedSurveyCompensationEmails,
+  findStrandedSurveyCompensationEmails,
+} from "./lib/survey-compensation-email";
 import { errorMessage } from "./lib/errors";
 
 // Honker opens its own SQLite file (a sibling of the Prisma DB); see
@@ -994,6 +1002,44 @@ async function consumeResearchEmails() {
   }
 }
 
+async function consumeSurveyCompensationEmails() {
+  console.log(
+    `[Worker] Starting Honker queue consumer for '${SURVEY_COMPENSATION_EMAILS_QUEUE}'...`,
+  );
+  for await (const job of db
+    .queue(SURVEY_COMPENSATION_EMAILS_QUEUE)
+    .claim("survey-compensation-emails-worker")) {
+    const { deliveryId } = job.payload as SurveyCompensationEmailJobPayload;
+    try {
+      const result = await deliverSurveyCompensationEmail(deliveryId);
+      if (result.status === "RETRY") {
+        job.retry(result.delaySeconds, result.error);
+        continue;
+      }
+      if (result.status === "FAILED") {
+        await logSystemEvent({
+          category: "WORKER",
+          type: "SURVEY_COMPENSATION_EMAIL_FAILED",
+          severity: "ERROR",
+          message: `Post-survey compensation email gave up: ${result.error}`,
+          metadata: {
+            queue: SURVEY_COMPENSATION_EMAILS_QUEUE,
+            jobId: job.id,
+            deliveryId,
+          },
+        });
+      }
+      job.ack();
+    } catch (err: unknown) {
+      console.error(
+        `[Worker] Error on survey-compensation-email job ${job.id}:`,
+        errorMessage(err),
+      );
+      job.retry(60, errorMessage(err));
+    }
+  }
+}
+
 const RESEARCH_EMAIL_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
@@ -1015,6 +1061,10 @@ async function runResearchScheduler() {
         const stranded = await findStrandedResearchEmails();
         if (stranded.length > 0) enqueueResearchEmails(stranded);
         await failExhaustedResearchEmails();
+        const strandedComp = await findStrandedSurveyCompensationEmails();
+        if (strandedComp.length > 0)
+          enqueueSurveyCompensationEmails(strandedComp);
+        await failExhaustedSurveyCompensationEmails();
         await failStaleSurveyExtractions();
       }
     } catch (err: unknown) {
@@ -1094,6 +1144,7 @@ async function startWorker() {
       sweepSyllabusExtractions(),
       consumeSurveyExtractions(),
       consumeResearchEmails(),
+      consumeSurveyCompensationEmails(),
       runResearchScheduler(),
       consumeMessageEmails(),
       runMessageEmailSweeper(),

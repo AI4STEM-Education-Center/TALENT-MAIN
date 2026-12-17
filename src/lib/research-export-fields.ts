@@ -117,6 +117,8 @@ export const RESEARCH_EXPORT_FIELDS = {
     "id kind role period promptInApp promptStartedAt requiredQuizIds interviewSignupUrl interviewCompensationCents title description questions isEnabled status errorMessage sourceText pdfBucket pdfKey pdfName createdById createdAt updatedAt",
   SurveyResponse:
     "id formId userId kind role answers interviewOptIn interviewEmail irbAgreed source nameSnapshot emailSnapshot submittedAt",
+  SurveyCompensationEmailDelivery:
+    "id responseId formId userId recipient recipientName surveyLabel surveyTitle compensationUrl compensationCents status attempts lastError nextAttemptAt claimedAt sentAt createdAt",
   SurveyPromptDismissal: "id userId formId dismissedAt",
   ConsentRepromptDismissal: "id userId campaignKey dismissedAt",
   SurveyInvite:
@@ -171,9 +173,18 @@ export const RESEARCH_EXPORT_FIELD_DOCS: Partial<
     requiredQuizIds:
       "Current JSON array of Quiz.id values required for student POST eligibility (at least one completed QuizAttempt, including alternative retakes); empty means no quiz filter; reflects current form configuration, not historical values per response",
     interviewSignupUrl:
-      "Current optional interview signup/booking URL shown in a pop-up after POST survey completion; null disables the pop-up and survey/email mention; reflects current configuration",
+      "Current optional post-survey compensation form URL (student POST forms only) shown in a pop-up and emailed after completion; null disables the pop-up, mention, and completion email; reflects current configuration",
     interviewCompensationCents:
-      "Current optional follow-up interview compensation in whole USD cents (e.g. 1500 = $15); null means no compensation is offered or mentioned; reflects current configuration",
+      "Current optional post-survey compensation in whole USD cents (e.g. 1500 = $15); null means no dollar amount is shown; reflects current configuration",
+  },
+  SurveyCompensationEmailDelivery: {
+    responseId:
+      "SurveyResponse.id this post-completion compensation email belongs to (1:1)",
+    compensationUrl:
+      "Snapshot of the compensation form URL at the time the student submitted",
+    compensationCents:
+      "Snapshot of the compensation amount in whole USD cents at submission time",
+    status: "Delivery state: PENDING, SENT, or FAILED",
   },
 };
 
@@ -263,6 +274,7 @@ export const RESEARCH_EXPORT_TABLE_SCOPES: Record<
   QuizPracticeAttempt: "data",
   SurveyForm: "data",
   SurveyResponse: "data",
+  SurveyCompensationEmailDelivery: "data",
   SurveyPromptDismissal: "data",
   ConsentRepromptDismissal: "data",
   SurveyInvite: "data",
