@@ -696,9 +696,9 @@ export const RESEARCH_EMAIL_VARIABLES: ReadonlyArray<{
     kinds: ["POST_SURVEY"],
   },
   {
-    name: "interviewNotice",
+    name: "compensationNotice",
     description:
-      "Follow-up interview notice from the selected post-survey (blank when no link is set; includes compensation amount only when set)",
+      "Post-survey compensation notice from the selected student post-survey (blank when no compensation link is set; includes dollar amount when set)",
     kinds: ["POST_SURVEY"],
   },
 ];
@@ -729,9 +729,10 @@ export function recipientVars(
   };
 }
 
-const INTERVIEW_NOTICE_PLACEHOLDER = /\{\{\s*interviewNotice\s*\}\}/;
-const INTERVIEW_NOTICE_LINE =
-  /^[ \t]*\{\{\s*interviewNotice\s*\}\}[ \t]*\r?\n(?:\r?\n)?/gm;
+const COMPENSATION_NOTICE_PLACEHOLDER =
+  /\{\{\s*(?:compensationNotice|interviewNotice)\s*\}\}/;
+const COMPENSATION_NOTICE_LINE =
+  /^[ \t]*\{\{\s*(?:compensationNotice|interviewNotice)\s*\}\}[ \t]*\r?\n(?:\r?\n)?/gm;
 const SURVEY_LINK_PLACEHOLDER = /\{\{\s*surveyLink\s*\}\}/;
 
 /** Render one recipient's message from the version they get. */
@@ -741,18 +742,20 @@ export function renderResearchEmail(
   vars: RecipientVars,
 ): { subject: string; text: string } {
   const version = versions[key] ?? { subject: "", body: "" };
-  const notice = (vars.interviewNotice ?? "").trim();
-  const hasPlaceholder = INTERVIEW_NOTICE_PLACEHOLDER.test(version.body);
-  const renderVars = hasPlaceholder
-    ? { ...vars, interviewNotice: notice }
-    : vars;
+  const notice = (vars.compensationNotice ?? vars.interviewNotice ?? "").trim();
+  const hasPlaceholder = COMPENSATION_NOTICE_PLACEHOLDER.test(version.body);
+  const renderVars = {
+    ...vars,
+    compensationNotice: notice,
+    interviewNotice: notice,
+  };
   let bodyTemplate = version.body;
   if (hasPlaceholder && !notice) {
-    // Strip only the standalone {{interviewNotice}} line (and one trailing blank line)
-    // without disturbing intentional spacing elsewhere in the admin's message.
-    bodyTemplate = bodyTemplate.replace(INTERVIEW_NOTICE_LINE, "");
+    // Strip only the standalone {{compensationNotice}} / {{interviewNotice}} line
+    // (and one trailing blank line) without disturbing intentional spacing elsewhere.
+    bodyTemplate = bodyTemplate.replace(COMPENSATION_NOTICE_LINE, "");
   } else if (!hasPlaceholder && notice) {
-    // For legacy saved templates without {{interviewNotice}}, insert right before
+    // For legacy saved templates without a placeholder, insert right before
     // the paragraph containing {{surveyLink}} so it stays above any sign-off.
     const linkMatch = SURVEY_LINK_PLACEHOLDER.exec(bodyTemplate);
     if (linkMatch) {
@@ -933,7 +936,7 @@ ${INTERVIEW_CLOSING}`,
 
 We'd appreciate a few minutes of your time for a short survey about your experience with {{appName}}. This is for research purposes only, to help us improve the platform.
 
-{{interviewNotice}}
+{{compensationNotice}}
 
 ${POST_SURVEY_LINK}`,
     },
@@ -942,8 +945,6 @@ ${POST_SURVEY_LINK}`,
       body: `Hi {{firstName}},
 
 We'd appreciate a few minutes of your time for a short survey about your experience teaching with {{appName}}. This is for research purposes only, to help us improve the platform.
-
-{{interviewNotice}}
 
 ${POST_SURVEY_LINK}`,
     },

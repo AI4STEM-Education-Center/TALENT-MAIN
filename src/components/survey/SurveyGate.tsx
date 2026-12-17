@@ -61,9 +61,10 @@ export function SurveyGate() {
   const role = session?.user?.role;
   const [due, setDue] = useState<Due | null>(null);
   const [taking, setTaking] = useState(false);
-  const [completedOffer, setCompletedOffer] = useState<InterviewOffer | null>(
-    null,
-  );
+  const [completedOffer, setCompletedOffer] = useState<{
+    offer: InterviewOffer;
+    emailed: boolean;
+  } | null>(null);
   const pathname = usePathname();
   // Whether a modal is up, read by the navigation and consent re-checks (not a render input).
   const showing = useRef(false);
@@ -124,7 +125,8 @@ export function SurveyGate() {
   if (completedOffer) {
     return (
       <InterviewOfferDialog
-        offer={completedOffer}
+        offer={completedOffer.offer}
+        emailed={completedOffer.emailed}
         open
         onClose={() => {
           setCompletedOffer(null);
@@ -226,7 +228,10 @@ export function SurveyGate() {
                   };
                 setDue(null);
                 if (data?.interviewOffer?.url) {
-                  setCompletedOffer(data.interviewOffer as InterviewOffer);
+                  setCompletedOffer({
+                    offer: data.interviewOffer as InterviewOffer,
+                    emailed: Boolean(data?.compensationEmailQueued),
+                  });
                 } else {
                   // Another survey may follow (e.g. a pre-survey, then the
                   // current period's post-survey).

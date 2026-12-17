@@ -223,11 +223,15 @@ export function enqueueSyllabusExtraction(
 
 export const SURVEY_EXTRACTIONS_QUEUE = "survey-extractions";
 export const RESEARCH_EMAILS_QUEUE = "research-emails";
+export const SURVEY_COMPENSATION_EMAILS_QUEUE = "survey-compensation-emails";
 
 export type SurveyExtractionJobPayload = { formId: string };
 // One job per recipient (a ResearchEmailDelivery row) — see
 // src/lib/research-email-server.ts.
 export type ResearchEmailJobPayload = { deliveryId: string };
+// One job per post-survey completion compensation email
+// (a SurveyCompensationEmailDelivery row) — see src/lib/survey-compensation-email.ts.
+export type SurveyCompensationEmailJobPayload = { deliveryId: string };
 
 /**
  * Enqueue AI conversion of an uploaded survey PDF's text into questions.
@@ -251,5 +255,20 @@ export function enqueueResearchEmails(deliveryIds: string[]): void {
   const queue = db.queue(RESEARCH_EMAILS_QUEUE);
   for (const deliveryId of deliveryIds) {
     queue.enqueue({ deliveryId } satisfies ResearchEmailJobPayload);
+  }
+}
+
+/**
+ * Enqueue delivery jobs for automatic post-survey completion compensation
+ * emails — one per SurveyCompensationEmailDelivery row. The rows are already
+ * PENDING in SQLite, so callers swallow enqueue errors and rely on the
+ * worker's sweeper backstop.
+ */
+export function enqueueSurveyCompensationEmails(deliveryIds: string[]): void {
+  if (deliveryIds.length === 0) return;
+  const db = honker.open(resolveQueueDbPath());
+  const queue = db.queue(SURVEY_COMPENSATION_EMAILS_QUEUE);
+  for (const deliveryId of deliveryIds) {
+    queue.enqueue({ deliveryId } satisfies SurveyCompensationEmailJobPayload);
   }
 }

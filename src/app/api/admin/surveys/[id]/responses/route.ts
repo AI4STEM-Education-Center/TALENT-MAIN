@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logDataExport, requireAdminDataReader } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
-import { parseSurveyQuestions, type SurveyAnswers } from "@/lib/survey";
+import { isEmailAddress } from "@/lib/email-purposes";
+import {
+  interviewOfferFromForm,
+  parseSurveyQuestions,
+  type SurveyAnswers,
+} from "@/lib/survey";
 import { buildSurveyResponsesCsv, csvFilename } from "@/lib/survey-csv";
 
 export const runtime = "nodejs";
@@ -77,6 +82,21 @@ export async function GET(
       },
     });
   }
+  const isStudentPost = form.kind === "POST" && form.role === "STUDENT";
+  const hasCompensationLink = interviewOfferFromForm(form) !== null;
+  let missingCompensationEmailCount = 0;
+  if (isStudentPost && hasCompensationLink) {
+    const missingRows = await prisma.surveyResponse.findMany({
+      where: { formId: id, compensationEmail: null },
+      select: {
+        emailSnapshot: true,
+        user: { select: { email: true } },
+      },
+    });
+    missingCompensationEmailCount = missingRows.filter((r) =>
+      isEmailAddress((r.user?.email ?? r.emailSnapshot).trim()),
+    ).length;
+  }
   return NextResponse.json({
     form: {
       id: form.id,
@@ -84,9 +104,11 @@ export async function GET(
       kind: form.kind,
       role: form.role,
       period: form.period,
+      hasCompensationLink,
     },
     questions,
     responses,
     total,
+    missingCompensationEmailCount,
   });
 }

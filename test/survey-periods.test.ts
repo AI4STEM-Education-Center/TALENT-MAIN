@@ -2,9 +2,15 @@ import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/email", async (orig) => ({
+  ...(await orig<typeof import("@/lib/email")>()),
+  sendEmailToRecipient: vi.fn().mockResolvedValue(undefined),
+  getSenderOverride: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("@/lib/queue", async (orig) => ({
   ...(await orig<typeof import("@/lib/queue")>()),
   enqueueResearchEmails: vi.fn(),
+  enqueueSurveyCompensationEmails: vi.fn(),
   enqueueSurveyExtraction: vi.fn(),
   enqueueConsentEmails: vi.fn(),
 }));
@@ -22,11 +28,16 @@ import {
 } from "@/app/api/admin/surveys/[id]/route";
 import { GET as surveysGet } from "@/app/api/admin/surveys/route";
 import { GET as surveyQuizzesGet } from "@/app/api/admin/surveys/quizzes/route";
+import { GET as compensationExportGet } from "@/app/api/admin/surveys/compensation-export/route";
+import { POST as backfillCompEmailsPost } from "@/app/api/admin/surveys/[id]/compensation-emails/backfill/route";
 import { POST as campaignPost } from "@/app/api/admin/research-email/campaigns/route";
 import {
   materializeDueCampaigns,
   previewRecipients,
 } from "@/lib/research-email-server";
+import { deliverSurveyCompensationEmail } from "@/lib/survey-compensation-email";
+import { enqueueSurveyCompensationEmails } from "@/lib/queue";
+import { sendEmailToRecipient } from "@/lib/email";
 import { newSurveyToken } from "@/lib/survey-server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -723,7 +734,8 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     });
     expect(due1.form.interviewSignupUrl).toBeUndefined();
 
-    // Submitting returns the interviewOffer with URL and $15
+    // Submitting returns the interviewOffer with URL and $15 and queues compensation email
+    vi.mocked(enqueueSurveyCompensationEmails).mockClear();
     const submitRes = await duePost(
       jsonReq("/api/surveys/due", {
         formId: p3.id,
@@ -734,9 +746,11 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     expect(await submitRes.json()).toEqual({
       ok: true,
       interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+      compensationEmailQueued: true,
     });
+    expect(enqueueSurveyCompensationEmails).toHaveBeenCalledTimes(1);
 
-    // Duplicate/retried submit still returns interviewOffer
+    // Duplicate/retried submit still returns interviewOffer, does NOT queue a second email
     const dupRes = await duePost(
       jsonReq("/api/surveys/due", {
         formId: p3.id,
@@ -746,7 +760,10 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     expect(await dupRes.json()).toEqual({
       ok: true,
       interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+      compensationEmailQueued: false,
     });
+    expect(enqueueSurveyCompensationEmails).toHaveBeenCalledTimes(1);
+    expect(await prisma.surveyCompensationEmailDelivery.count()).toBe(1);
 
     // sRetake is also eligible
     asUser(sRetake.user);
@@ -825,7 +842,7 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
       },
     });
 
-    // Submit returns full interviewOffer
+    // Submit returns full interviewOffer and queues exactly one completion email
     const postRes = await invitePost(
       jsonReq(`/api/surveys/invite/${token}`, {
         answers: answersFor(p3.questions),
@@ -836,7 +853,46 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     expect(await postRes.json()).toEqual({
       ok: true,
       interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+      compensationEmailQueued: true,
     });
+
+    // Second submit on the same accountless token does not duplicate response or email
+    const secondPost = await invitePost(
+      jsonReq(`/api/surveys/invite/${token}`, {
+        answers: answersFor(p3.questions),
+      }),
+      { params: Promise.resolve({ token }) },
+    );
+    expect(await secondPost.json()).toEqual({
+      ok: true,
+      alreadySubmitted: true,
+      interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+      compensationEmailQueued: false,
+    });
+    expect(
+      await prisma.surveyResponse.count({ where: { formId: p3.id } }),
+    ).toBe(1);
+    expect(
+      await prisma.surveyCompensationEmailDelivery.count({
+        where: { formId: p3.id },
+      }),
+    ).toBe(1);
+
+    // Worker delivers the compensation email with the link and $15
+    const delivery =
+      await prisma.surveyCompensationEmailDelivery.findFirstOrThrow({
+        where: { formId: p3.id },
+      });
+    vi.mocked(sendEmailToRecipient).mockClear();
+    expect(await deliverSurveyCompensationEmail(delivery.id)).toEqual({
+      status: "SENT",
+    });
+    expect(sendEmailToRecipient).toHaveBeenCalledTimes(1);
+    const sentMail = vi.mocked(sendEmailToRecipient).mock.calls[0][0];
+    expect(sentMail.to).toBe("invitee@example.com");
+    expect(sentMail.subject).toContain("$15");
+    expect(sentMail.text).toContain(OFFER_URL);
+    expect(sentMail.text).not.toMatch(/interview/i);
 
     // Even if form is later disabled, reloading the already-submitted invite still shows Thank You + offer
     await patch(p3.id, { isEnabled: false });
@@ -849,6 +905,7 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
       submitted: true,
       form: null,
       interviewOffer: { url: OFFER_URL, compensationCents: 1500 },
+      compensationEmailSent: true,
     });
   });
 
@@ -858,7 +915,7 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     await createStudent({ email: "stu@example.com" });
     asUser(admin);
 
-    // Link set, no compensation -> email notice has NO mention of compensation
+    // Link set, no dollar amount -> email notice mentions compensation form without a dollar amount
     await patch(p3.id, {
       interviewSignupUrl: OFFER_URL,
       interviewCompensationDollars: "",
@@ -867,12 +924,28 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
       "POST_SURVEY",
       JSON.stringify({ roles: ["STUDENT"], target: "ALL", period: 3 }),
     );
-    expect(noCompPlan.recipients[0].vars.interviewNotice).toContain(
-      "follow-up interview",
+    expect(noCompPlan.recipients[0].vars.compensationNotice).toContain(
+      "compensation form",
     );
-    expect(noCompPlan.recipients[0].vars.interviewNotice).not.toMatch(
-      /compensation|\$/i,
+    expect(noCompPlan.recipients[0].vars.compensationNotice).not.toMatch(
+      /interview|\$/i,
     );
+
+    // Teacher POST form rejects setting a compensation form link
+    const teacherPost = await prisma.surveyForm.create({
+      data: {
+        kind: "POST",
+        role: "TEACHER",
+        period: 3,
+        title: "Teacher Post 3",
+        questions: "[]",
+        isEnabled: false,
+      },
+    });
+    const badTeacher = await patch(teacherPost.id, {
+      interviewSignupUrl: OFFER_URL,
+    });
+    expect(badTeacher.status).toBe(400);
 
     // Partial PATCH updating only compensation keeps existing URL
     await patch(p3.id, { interviewCompensationDollars: "25" });
@@ -920,5 +993,159 @@ describe("period 3, required quizzes, and interview compensation offer", () => {
     );
     expect(plan.recipients).toEqual([]);
     expect(plan.skipped.join(" ")).toContain("no longer exists");
+  });
+
+  it("exports student post-survey compensation verification CSV and supports idempotent email backfill", async () => {
+    const admin = await createAdmin();
+    const consent = await consentForm();
+    const pre = await form("PRE");
+    const p1 = await form("POST", 1);
+    const p3 = await form("POST", 3);
+    const teacherPost = await prisma.surveyForm.create({
+      data: {
+        kind: "POST",
+        role: "TEACHER",
+        period: 3,
+        title: "Teacher Post",
+        questions: "[]",
+      },
+    });
+    const { cls, q1 } = await createClassAndQuizzes();
+    const s1 = await createStudent({ email: "eligible@uga.edu" });
+    await prisma.classEnrollment.create({
+      data: { classId: cls.id, studentId: s1.student.id },
+    });
+    await prisma.consentRecord.create({
+      data: {
+        userId: s1.user.id,
+        role: "STUDENT",
+        formVersionId: consent.id,
+        decision: "AGREE",
+        ugaId: "811000123",
+        signatureTypedName: "Stu Student",
+        ipAddress: "127.0.0.1",
+        userAgent: "test",
+        deviceType: "desktop",
+        signerNameSnapshot: "Stu Student",
+        signerEmailSnapshot: "eligible@uga.edu",
+      },
+    });
+    await prisma.quizAttempt.create({
+      data: {
+        studentId: s1.student.id,
+        classId: cls.id,
+        quizId: q1.id,
+        completedAt: new Date(),
+      },
+    });
+
+    asUser(admin);
+    await patch(p3.id, {
+      requiredQuizIds: [q1.id],
+      interviewSignupUrl: OFFER_URL,
+      interviewCompensationDollars: "15",
+    });
+
+    // Historical responses (no compensationEmail row yet)
+    await respond(s1.user.id, pre);
+    await respond(s1.user.id, p1);
+    await respond(s1.user.id, p3);
+    await prisma.surveyResponse.create({
+      data: {
+        formId: teacherPost.id,
+        kind: "POST",
+        role: "TEACHER",
+        answers: "{}",
+        nameSnapshot: "Prof Teacher",
+        emailSnapshot: "prof@uga.edu",
+      },
+    });
+
+    // Export rejects PRE, TEACHER, invalid period, missing formId
+    expect(
+      (
+        await compensationExportGet(
+          new NextRequest(
+            `http://localhost/api/admin/surveys/compensation-export?formId=${pre.id}`,
+          ),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await compensationExportGet(
+          new NextRequest(
+            `http://localhost/api/admin/surveys/compensation-export?formId=${teacherPost.id}`,
+          ),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await compensationExportGet(
+          new NextRequest(
+            "http://localhost/api/admin/surveys/compensation-export?period=9",
+          ),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await compensationExportGet(
+          new NextRequest(
+            "http://localhost/api/admin/surveys/compensation-export?formId=missing",
+          ),
+        )
+      ).status,
+    ).toBe(404);
+
+    // Backfill queues compensation email once for p3 responder
+    const bf1 = await backfillCompEmailsPost(
+      jsonReq(`/api/admin/surveys/${p3.id}/compensation-emails/backfill`, {}),
+      { params: Promise.resolve({ id: p3.id }) },
+    );
+    expect(bf1.status).toBe(200);
+    expect(await bf1.json()).toEqual({
+      ok: true,
+      queued: 1,
+      skippedInvalidEmail: 0,
+    });
+    // Second backfill is a no-op
+    const bf2 = await backfillCompEmailsPost(
+      jsonReq(`/api/admin/surveys/${p3.id}/compensation-emails/backfill`, {}),
+      { params: Promise.resolve({ id: p3.id }) },
+    );
+    expect(await bf2.json()).toEqual({
+      ok: true,
+      queued: 0,
+      skippedInvalidEmail: 0,
+    });
+
+    // All-forms export includes p1 & p3 student POST responses, excludes PRE & TEACHER
+    const allCsvRes = await compensationExportGet(
+      new NextRequest("http://localhost/api/admin/surveys/compensation-export"),
+    );
+    expect(allCsvRes.status).toBe(200);
+    const allCsv = await allCsvRes.text();
+    expect(allCsv).toContain("eligible@uga.edu");
+    expect(allCsv).toContain("811000123");
+    expect(allCsv).toContain("PHYS 1111");
+    expect(allCsv).toContain("Final exam review 1");
+    expect(allCsv).toContain("$15");
+    expect(allCsv).toContain("Pending");
+    expect(allCsv).toContain("Period 1 post-survey");
+    expect(allCsv).toContain("Period 3 post-survey");
+    expect(allCsv).not.toContain("prof@uga.edu");
+
+    // onlyWithCompensationLink=1 filters to p3 only
+    const linkOnlyCsv = await (
+      await compensationExportGet(
+        new NextRequest(
+          "http://localhost/api/admin/surveys/compensation-export?onlyWithCompensationLink=1",
+        ),
+      )
+    ).text();
+    expect(linkOnlyCsv).toContain("Period 3 post-survey");
+    expect(linkOnlyCsv).not.toContain("Period 1 post-survey");
   });
 });

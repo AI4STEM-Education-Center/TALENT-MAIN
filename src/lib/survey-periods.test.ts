@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  compensationCompletionEmailContent,
   decisionAsOf,
   formatUsdFromCents,
   interviewOfferEmailNoticeText,
@@ -393,39 +394,100 @@ describe("requiredQuizIds and interview offer helpers", () => {
     expect(interviewOfferNoticeText(null)).toBe("");
     expect(interviewOfferEmailNoticeText(null)).toBe("");
 
-    const noComp = interviewOfferFromForm({
+    const noAmount = interviewOfferFromForm({
       kind: "POST",
+      role: "STUDENT",
       interviewSignupUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
       interviewCompensationCents: null,
     })!;
-    expect(interviewOfferNoticeText(noComp)).not.toMatch(/compensation|\$/i);
-    expect(interviewOfferEmailNoticeText(noComp)).not.toMatch(
-      /compensation|\$/i,
+    expect(interviewOfferNoticeText(noAmount)).toContain("compensation form");
+    expect(interviewOfferNoticeText(noAmount)).not.toMatch(/interview|\$/i);
+    expect(interviewOfferEmailNoticeText(noAmount)).toContain(
+      "compensation form",
     );
-    expect(interviewOfferPopupCopy(noComp).description).not.toMatch(
-      /compensation|\$/i,
+    expect(interviewOfferEmailNoticeText(noAmount)).not.toMatch(
+      /interview|\$/i,
     );
-    expect(interviewOfferPopupCopy(noComp).amount).toBeNull();
+    expect(interviewOfferPopupCopy(noAmount).ctaLabel).toBe(
+      "Open compensation form",
+    );
+    expect(interviewOfferPopupCopy(noAmount).description).not.toMatch(
+      /interview|\$|emailed/i,
+    );
+    expect(
+      interviewOfferPopupCopy(noAmount, { emailed: true }).description,
+    ).toContain("emailed you a copy");
+    expect(interviewOfferPopupCopy(noAmount).amount).toBeNull();
 
     const withComp = interviewOfferFromForm({
       kind: "POST",
+      role: "STUDENT",
       interviewSignupUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
       interviewCompensationCents: 1500,
     })!;
     expect(interviewOfferNoticeText(withComp)).toContain("$15 compensation");
+    expect(interviewOfferNoticeText(withComp)).toContain("compensation form");
+    expect(interviewOfferNoticeText(withComp)).not.toMatch(/interview/i);
     expect(interviewOfferEmailNoticeText(withComp)).toContain(
       "$15 compensation",
     );
     expect(interviewOfferPopupCopy(withComp).description).toContain("$15");
+    expect(interviewOfferPopupCopy(withComp).description).not.toContain(
+      "emailed",
+    );
+    expect(
+      interviewOfferPopupCopy(withComp, { emailed: true }).description,
+    ).toContain("emailed you a copy");
     expect(interviewOfferPopupCopy(withComp).amount).toBe("$15");
 
-    // PRE forms never produce an interview offer
+    // PRE and TEACHER forms never produce a compensation offer
     expect(
       interviewOfferFromForm({
         kind: "PRE",
+        role: "STUDENT",
         interviewSignupUrl: "https://example.org",
         interviewCompensationCents: 1500,
       }),
     ).toBeNull();
+    expect(
+      interviewOfferFromForm({
+        kind: "POST",
+        role: "TEACHER",
+        interviewSignupUrl: "https://example.org",
+        interviewCompensationCents: 1500,
+      }),
+    ).toBeNull();
+
+    // Completion email content
+    const emailWithAmt = compensationCompletionEmailContent({
+      recipientName: "Alex Student",
+      appName: "AI4Talent",
+      surveyLabel: "Period 3 post-survey",
+      surveyTitle: "Student Post-Implementation Survey",
+      compensationUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+      compensationCents: 1500,
+    });
+    expect(emailWithAmt.subject).toContain("$15");
+    expect(emailWithAmt.text).toContain("Hi Alex,");
+    expect(emailWithAmt.text).toContain("$15 compensation");
+    expect(emailWithAmt.text).toContain(
+      "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+    );
+    expect(emailWithAmt.text).not.toMatch(/interview/i);
+
+    const emailNoAmt = compensationCompletionEmailContent({
+      recipientName: "",
+      appName: "AI4Talent",
+      surveyLabel: "Period 3 post-survey",
+      surveyTitle: "Student Post-Implementation Survey",
+      compensationUrl: "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+      compensationCents: null,
+    });
+    expect(emailNoAmt.subject).not.toContain("$");
+    expect(emailNoAmt.text).toContain("Hi there,");
+    expect(emailNoAmt.text).not.toContain("$");
+    expect(emailNoAmt.text).toContain(
+      "https://forms.cloud.microsoft/r/Z6qXaeVxR5",
+    );
   });
 });
