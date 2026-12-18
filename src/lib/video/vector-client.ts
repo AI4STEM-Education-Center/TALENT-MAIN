@@ -7,6 +7,8 @@
  */
 
 import { z } from "zod";
+import { resolveProvider } from "@/lib/ai-provider";
+import { isVideoSearchProvider } from "./search-provider";
 
 const hit = z.object({
   revisionId: z.string(),
@@ -32,10 +34,16 @@ export type VectorResult =
     }
   | { ok: false; reason: string };
 
-function config() {
+async function config() {
   const url = process.env.VIDEO_SEARCH_URL?.replace(/\/+$/, "");
   const token = process.env.VIDEO_SEARCH_TOKEN;
-  return url && token ? { url, token } : null;
+  // Keep deployment overrides atomic. A half-configured override must never
+  // send one service's credential to another provider.
+  if (url || token) return url && token ? { url, token } : null;
+  const assigned = await resolveProvider("video_search");
+  if (!assigned || !isVideoSearchProvider(assigned, assigned.model))
+    return null;
+  return { url: assigned.baseUrl.replace(/\/+$/, ""), token: assigned.apiKey };
 }
 
 async function call<T>(
@@ -43,9 +51,9 @@ async function call<T>(
   init: { method: string; body?: unknown },
   timeoutMs: number,
 ): Promise<{ ok: true; data: T } | { ok: false; reason: string }> {
-  const cfg = config();
-  if (!cfg) return { ok: false, reason: "not configured" };
   try {
+    const cfg = await config();
+    if (!cfg) return { ok: false, reason: "not configured" };
     const res = await fetch(cfg.url + path, {
       method: init.method,
       headers: {
@@ -55,6 +63,7 @@ async function call<T>(
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
+      redirect: "error",
     });
     if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
     const data = await res.json();

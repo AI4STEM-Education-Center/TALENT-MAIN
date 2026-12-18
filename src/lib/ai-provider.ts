@@ -58,6 +58,8 @@ export const USE_CASES = [
   // Learner-originated text is only sent when this provider is "local". See
   // src/lib/video/rerank.ts.
   "video_rerank",
+  // Dedicated local WeMM index service, not an OpenAI embeddings API.
+  "video_search",
 ] as const;
 
 export type UseCase = (typeof USE_CASES)[number];

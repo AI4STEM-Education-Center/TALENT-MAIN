@@ -141,7 +141,7 @@ const USE_CASE_LABELS: Record<UseCase, string> = {
   description_generation: "Exam Summary Generation",
   recommendation: "Recommendation",
   quiz_extraction: "Quiz PDF Extraction",
-  // Local Qwen4 ranking of YouTube lesson excerpts (learner text: local only).
+  video_search: "YouTube Multimodal Search",
   video_rerank: "YouTube Lesson Ranking",
   // Falls back to the Quiz PDF Extraction model when left unassigned.
   syllabus_extraction: "Syllabus PDF Extraction",
@@ -616,6 +616,14 @@ export default function AiConfigPage() {
 
       if (!res.ok) throw new Error("Failed to save assignments");
 
+      const { results } = await res.json();
+      const skipped = Object.entries(results).filter(([, outcome]) =>
+        String(outcome).startsWith("skipped"),
+      );
+      if (skipped.length)
+        throw new Error(
+          skipped.map(([key, reason]) => key + " " + reason).join(", "),
+        );
       setAssignmentEdits({});
       await fetchAssignments();
       setAssignmentsSavedAt((n) => n + 1);
@@ -1389,7 +1397,11 @@ export default function AiConfigPage() {
             const isDecisionsUseCase =
               useCase === "wrong_answer_coach_classify";
             const isModerationUseCase = useCase === "moderation";
-            const hideThinkingLevel = isDecisionsUseCase || isModerationUseCase;
+            const hideThinkingLevel =
+              isDecisionsUseCase ||
+              isModerationUseCase ||
+              useCase === "video_search" ||
+              useCase === "video_rerank";
 
             return (
               <Card key={useCase}>
@@ -1397,6 +1409,12 @@ export default function AiConfigPage() {
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-medium text-sm">{label}</h3>
+                      {useCase === "video_search" && (
+                        <span className="text-xs text-muted-foreground">
+                          Use a local WeMM search service with a dedicated API
+                          key. It matches text, images and audio.
+                        </span>
+                      )}
                       {isDecisionsUseCase && (
                         <span className="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
                           POST /v1/decisions
@@ -1471,7 +1489,9 @@ export default function AiConfigPage() {
                             - Not assigned -{" "}
                           </SelectItem>
                           {providers.flatMap((p) =>
-                            p.isActive
+                            p.isActive &&
+                            (useCase !== "video_search" ||
+                              p.providerType === "local")
                               ? [
                                   <SelectItem key={p.id} value={p.id}>
                                     <span className="flex items-center gap-2">

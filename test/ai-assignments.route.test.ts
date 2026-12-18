@@ -210,3 +210,12 @@ describe("/api/admin/ai-assignments", () => {
     ).toBeNull();
   });
 });
+
+it("prevents a normal chat provider from receiving multimedia search data", async () => {
+  const { provider, model } = await seedModel();
+  const res = await PUT(
+    putReq({ video_search: { providerId: provider.id, modelId: model.id } }),
+  );
+  expect((await res.json()).results.video_search).toContain("skipped");
+  expect(await resolveProvider("video_search")).toBeNull();
+});

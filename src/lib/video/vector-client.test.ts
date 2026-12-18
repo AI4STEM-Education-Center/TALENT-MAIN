@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { resolveProvider } from "@/lib/ai-provider";
 import { vectorSearch } from "./vector-client";
 
 const request = vi.fn<typeof fetch>();
@@ -55,3 +56,50 @@ it("filters both rankings and missing indexes to authorized revisions", async ()
     missing: ["c"],
   });
 });
+
+vi.mock("@/lib/ai-provider", () => ({ resolveProvider: vi.fn() }));
+
+const provider = {
+  providerType: "local",
+  baseUrl: "https://models.invalid/vectors/",
+  apiKey: "dedicated",
+  model: "tencent/WeMM-Embedding-Omni-0.9B",
+};
+it("uses the admin's authenticated index service when there is no environment override", async () => {
+  vi.stubEnv("VIDEO_SEARCH_URL", undefined);
+  vi.stubEnv("VIDEO_SEARCH_TOKEN", undefined);
+  vi.mocked(resolveProvider).mockResolvedValue(provider as never);
+  request.mockResolvedValue(
+    Response.json({ encoder: "wemm", text: [], media: [], ms: 2 }),
+  );
+  expect(await vectorSearch("wheel", ["r"])).toMatchObject({
+    ok: true,
+    encoder: "wemm",
+  });
+  expect(resolveProvider).toHaveBeenCalledWith("video_search");
+  expect(request).toHaveBeenCalledWith(
+    "https://models.invalid/vectors/search",
+    expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer dedicated" }),
+      redirect: "error",
+    }),
+  );
+});
+it.each([
+  { providerType: "openai" },
+  { apiKey: null },
+  { baseUrl: "http://models.invalid" },
+  { model: "chat" },
+])(
+  "does not send video data to an unsuitable provider %j",
+  async (override) => {
+    vi.stubEnv("VIDEO_SEARCH_URL", undefined);
+    vi.stubEnv("VIDEO_SEARCH_TOKEN", undefined);
+    vi.mocked(resolveProvider).mockResolvedValue({
+      ...provider,
+      ...override,
+    } as never);
+    expect(await vectorSearch("wheel", ["r"])).toMatchObject({ ok: false });
+    expect(request).not.toHaveBeenCalled();
+  },
+);
