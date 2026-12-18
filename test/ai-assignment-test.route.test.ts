@@ -4,6 +4,10 @@ vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
 const moderationCreate = vi.fn();
 const chatStream = vi.fn();
+const vectorHealth = vi.fn();
+vi.mock("@/lib/video/vector-client", () => ({
+  vectorHealth: () => vectorHealth(),
+}));
 const decisionsCreate = vi.fn();
 
 vi.mock("@/lib/ai-decisions", async (importOriginal) => {
@@ -57,6 +61,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockAuth.mockResolvedValue({ user: { id: "a-1", role: "ADMIN" } } as never);
   mockResolve.mockResolvedValue(PROVIDER as never);
+  vectorHealth.mockResolvedValue({
+    ok: true,
+    data: { encoder: "ready", revisions: 3 },
+  });
   chatStream.mockResolvedValue({ text: "ok", metrics: { totalMs: 5 } });
   moderationCreate.mockResolvedValue({ results: [{ flagged: false }] });
   decisionsCreate.mockResolvedValue({
@@ -115,6 +123,26 @@ describe("/api/admin/ai-assignments/test", () => {
     await expect(res.json()).resolves.toMatchObject({
       success: true,
       reply: expect.stringContaining("not flagged"),
+    });
+  });
+
+  it("probes the multimodal search index and reports an encoder still loading", async () => {
+    const res = await POST(req({ useCase: "video_search" }));
+    expect(vectorHealth).toHaveBeenCalledOnce();
+    expect(chatStream).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({
+      success: true,
+      reply: expect.stringContaining("3"),
+    });
+    vectorHealth.mockResolvedValueOnce({
+      ok: true,
+      data: { encoder: "loading", revisions: 3 },
+    });
+    expect(
+      await (await POST(req({ useCase: "video_search" }))).json(),
+    ).toMatchObject({
+      success: false,
+      error: expect.stringContaining("not ready"),
     });
   });
 

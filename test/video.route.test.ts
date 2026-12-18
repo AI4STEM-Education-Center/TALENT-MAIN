@@ -649,3 +649,46 @@ describe("studio access and deletion", () => {
     expect(await prisma.videoClip.count()).toBe(0);
   });
 });
+
+describe("teacher physics demo", () => {
+  it("is isolated per owner, dev-only and safe to repeat", async () => {
+    const { POST } = await import("@/app/api/teacher/videos/demo/route");
+    const request = () =>
+      POST(
+        new Request("https://dev.invalid/api/teacher/videos/demo", {
+          method: "POST",
+          headers: { "x-talent-demo": "physics" },
+        }),
+      );
+    const t = await createTeacher();
+    const other = await createTeacher();
+    try {
+      vi.stubEnv("S3_KEY_PREFIX", "dev/");
+      vi.stubEnv("DEV_DATABASE_URL", process.env.DATABASE_URL);
+      vi.stubEnv("APP_ENV", "prod");
+      as(t.user.id, "TEACHER");
+      expect((await request()).status).toBe(404);
+      vi.stubEnv("APP_ENV", "dev");
+      as(t.user.id, "ADMIN");
+      expect((await request()).status).toBe(403);
+      as(t.user.id, "TEACHER");
+      const { classId } = await (await request()).json();
+      expect(classId).toMatch(/^video-physics-/);
+      expect(await (await request()).json()).toEqual({ classId });
+      const scope = await staffScope(
+        { id: t.user.id, role: "TEACHER" },
+        classId,
+      );
+      expect(scope?.revisions).toHaveLength(3);
+      expect(scope?.revisions.every((r) => r.published)).toBe(true);
+      expect(
+        await staffScope({ id: other.user.id, role: "TEACHER" }, classId),
+      ).toBeNull();
+      expect(await prisma.classEnrollment.count({ where: { classId } })).toBe(
+        0,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

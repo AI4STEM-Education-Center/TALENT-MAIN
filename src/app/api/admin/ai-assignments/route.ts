@@ -11,6 +11,7 @@ import {
   THINKING_LEVELS,
   USE_CASES,
 } from "@/lib/ai-provider";
+import { isVideoSearchProvider } from "@/lib/video/search-provider";
 import { logApiError } from "@/lib/system-log";
 
 /**
@@ -163,6 +164,8 @@ export async function PUT(req: Request) {
       // Decisions & moderation endpoints do not accept reasoning_effort; strip
       // any incoming thinkingLevel so it is never persisted or sent on the wire.
       const supportsThinking =
+        useCase !== "video_search" &&
+        useCase !== "video_rerank" &&
         !DECISIONS_USE_CASES.includes(useCase) &&
         !MODERATION_USE_CASES.includes(useCase);
       const rawLevel =
@@ -193,6 +196,17 @@ export async function PUT(req: Request) {
         continue;
       }
 
+      if (
+        useCase === "video_search" &&
+        !isVideoSearchProvider(
+          { ...provider, apiKey: provider.apiKeyEnc },
+          model.modelId,
+        )
+      ) {
+        results[useCase] =
+          "skipped (choose the local WeMM search service with HTTPS and an API key)";
+        continue;
+      }
       await prisma.aiUseCaseAssignment.upsert({
         where: { useCase },
         update: { providerId, modelId, thinkingLevel },

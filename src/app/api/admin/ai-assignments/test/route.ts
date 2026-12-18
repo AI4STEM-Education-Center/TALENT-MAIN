@@ -25,6 +25,7 @@ import {
   moderationEndpointUnsupported,
 } from "@/lib/guardrail-fence";
 import { logApiError } from "@/lib/system-log";
+import { vectorHealth } from "@/lib/video/vector-client";
 import { errorMessage } from "@/lib/errors";
 
 /**
@@ -231,6 +232,46 @@ export async function POST(req: Request) {
         },
         { status: 200 },
       );
+    }
+
+    if (useCase === "video_search") {
+      if (process.env.VIDEO_SEARCH_URL || process.env.VIDEO_SEARCH_TOKEN) {
+        return NextResponse.json({
+          success: false,
+          error: "Server environment settings override this assignment.",
+        });
+      }
+      const start = Date.now();
+      const health = await vectorHealth();
+      if (
+        !health.ok ||
+        health.data.encoder !== "ready" ||
+        !Number.isInteger(health.data.revisions)
+      ) {
+        return NextResponse.json({
+          success: false,
+          error: health.ok
+            ? "WeMM encoder is not ready."
+            : "Video search unavailable (" + health.reason + ").",
+        });
+      }
+      return NextResponse.json({
+        success: true,
+        model: provider.model,
+        providerType: provider.providerType,
+        latencyMs: Date.now() - start,
+        reply:
+          "WeMM encoder ready. Indexed lesson revisions: " +
+          health.data.revisions +
+          ".",
+        ttftMs: null,
+        generationMs: null,
+        tokens: null,
+        tokensEstimated: false,
+        tokensPerSec: null,
+        serviceTier: null,
+        thinkingLevel: null,
+      });
     }
 
     if (MODERATION_USE_CASES.includes(useCase)) {
