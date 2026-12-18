@@ -41,6 +41,10 @@ docs
 benchmark
 coverage
 scripts
+# Only the three text fixtures used by the dev lesson seed.
+!scripts/video-pilot/results/segments.jsonl
+!scripts/video-pilot/results/descriptions.jsonl
+!scripts/video-pilot/benchmark/platform/results/ranking.json
 dist
 vitest.config.ts
 tsconfig.tsbuildinfo

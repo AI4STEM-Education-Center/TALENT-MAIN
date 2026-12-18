@@ -171,7 +171,10 @@ export async function studentScope(
   classId: string,
 ): Promise<VideoScope | null> {
   const enrollment = await prisma.classEnrollment.findUnique({
-    where: { classId_studentId: { classId, studentId }, class: {disabledAt: null} },
+    where: {
+      classId_studentId: { classId, studentId },
+      class: { disabledAt: null },
+    },
     select: { id: true },
   });
   if (!enrollment) return null;
@@ -241,12 +244,18 @@ export async function getStudentVideoMaterial(
         publishedRevisionId: { not: null },
         availability: { not: "REMOVED" },
       },
-      classLinks: { some: { class: { disabledAt: null, enrollments: { some: { studentId } } } } },
+      classLinks: {
+        some: {
+          class: { disabledAt: null, enrollments: { some: { studentId } } },
+        },
+      },
     },
     include: {
       video: { include: { publishedRevision: true } },
       classLinks: {
-        where: { class: { disabledAt: null, enrollments: { some: { studentId } } } },
+        where: {
+          class: { disabledAt: null, enrollments: { some: { studentId } } },
+        },
         select: { class: { select: { id: true, name: true } } },
       },
       topic: { select: { id: true, name: true, contentType: true } },

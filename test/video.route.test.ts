@@ -35,7 +35,7 @@ import {
   submitBatch,
 } from "@/lib/video/imports";
 import { sha256Hex, signRequest } from "@/lib/video/signing";
-import { staffScope } from "@/lib/video/access";
+import { staffScope, studentScope } from "@/lib/video/access";
 import { searchVideoClips } from "@/lib/video/search";
 import {
   createAnnotation,
@@ -179,6 +179,31 @@ describe("source-aware materials", () => {
 });
 
 describe("student clip access", () => {
+  it("blocks playback, listing and search when the granting class is paused", async () => {
+    const l = await seedLesson();
+    const s = await createStudent();
+    await prisma.classEnrollment.create({
+      data: { classId: l.cls.id, studentId: s.student.id },
+    });
+    await prisma.class.update({
+      where: { id: l.cls.id },
+      data: { disabledAt: new Date() },
+    });
+    as(s.user.id, "STUDENT");
+    expect(await listStudentMaterials(s.student.id)).toEqual([]);
+    expect(
+      (
+        await GET_CLIP(new Request("http://localhost"), {
+          params: Promise.resolve({
+            materialId: l.materialId,
+            clipId: l.clip.id,
+          }),
+        })
+      ).status,
+    ).toBe(404);
+    expect(await studentScope(s.student.id, l.cls.id)).toBeNull();
+  });
+
   it("serves an approved clip to an enrolled student and nothing to anyone else", async () => {
     const l = await seedLesson();
     const enrolled = await createStudent();

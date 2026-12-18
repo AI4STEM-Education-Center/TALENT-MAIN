@@ -87,16 +87,19 @@ export async function listStudentMaterials(
         uploadStatus: "READY",
         // A YouTube lesson is visible only once a revision is published and
         // the source is not confirmed removed. Drafts never reach students.
-        OR: process.env.VIDEO_FEATURE_ENABLED !== "true" ? [{sourceType:"FILE"}] : [
-          { sourceType: "FILE" },
-          {
-            sourceType: "YOUTUBE",
-            video: {
-              publishedRevisionId: { not: null },
-              availability: { not: "REMOVED" },
-            },
-          },
-        ],
+        OR:
+          process.env.VIDEO_FEATURE_ENABLED !== "true"
+            ? [{ sourceType: "FILE" }]
+            : [
+                { sourceType: "FILE" },
+                {
+                  sourceType: "YOUTUBE",
+                  video: {
+                    publishedRevisionId: { not: null },
+                    availability: { not: "REMOVED" },
+                  },
+                },
+              ],
       },
     },
     orderBy: { material: { createdAt: "desc" } },

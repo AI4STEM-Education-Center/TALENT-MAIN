@@ -1,4 +1,12 @@
-# YouTube lessons: local teacher demo
+# YouTube lesson studio
+
+## Shared dev demo
+
+Open [Physics 101 · Forces & Motion](https://dev.ai4talent.org/teacher/classes/video-physics-demo/videos) as the existing dev test teacher. Administrators can open [Lesson Videos](https://dev.ai4talent.org/admin/videos). The first dev deployment creates the class and publishes the bike wheel, X-rays and Newton’s second law lessons with one example clip each. No students are enrolled automatically. Subsequent deployments leave edits in place.
+
+Try **friction shoes turntable** in Find a moment, then select the marks around the shoes at 00:42. Compare the transcript, visual notes and AI description. Switch to Newton’s second law around 04:10 to see the teacher correction for the slide’s arithmetic. The timed evidence comes from the pilot. Keyword search works without a connected AI host. Live vector search, reranking and import require separately configured services.
+
+## Local teacher demo
 
 **Local demo only. Not production.** It uses its own SQLite file (`prisma/data/video-demo.db`) and a gitignored settings file (`.env.video-demo`). It never touches a live database, AWS or S3. The three lessons are Creative Commons physics uploads from the [December 18, 2026 pilot](../../scripts/video-pilot/README.md). Every transcript line, frame note, description, concept tag and vector is the pilot's real timed output, and the interface labels it **Pilot replay data · not live processing**. Lessons processed through the app are labelled **Processed in TALENT** instead.
 
