@@ -74,6 +74,246 @@ type Props = {
 const SNAP = 1000;
 const snap = (ms: number) => Math.round(ms / SNAP) * SNAP;
 
+function TimelineLanes({
+  cues,
+  annotations,
+  clips,
+  pins,
+  durationMs,
+  selectedCueId,
+  onSelectCue,
+  pct,
+}: Pick<
+  Props,
+  | "cues"
+  | "annotations"
+  | "clips"
+  | "pins"
+  | "durationMs"
+  | "selectedCueId"
+  | "onSelectCue"
+> & { pct: (ms: number) => string }) {
+  const maxWords = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...cues.map((c) => c.transcript.split(/\s+/).filter(Boolean).length),
+      ),
+    [cues],
+  );
+  const maxVisual = useMemo(
+    () => Math.max(1, ...cues.map((c) => c.visualNotes.length)),
+    [cues],
+  );
+
+  // Concept markers only where a concept first appears in a run, packed
+  // greedily into two rows with a minimum gap so labels never collide. The
+  // full list for any moment is always in the inspector.
+  const conceptMarks = useMemo(() => {
+    const marks: {
+      cueId: string;
+      startMs: number;
+      concept: string;
+      row: number;
+    }[] = [];
+    const minGap = durationMs * 0.11;
+    const lastInRow = [-Infinity, -Infinity];
+    let prev = new Set<string>();
+    for (const c of cues) {
+      for (const concept of c.concepts) {
+        if (prev.has(concept)) continue;
+        const row = lastInRow.findIndex((last) => c.startMs - last >= minGap);
+        if (row === -1) continue;
+        lastInRow[row] = c.startMs;
+        marks.push({ cueId: c.id, startMs: c.startMs, concept, row });
+      }
+      if (c.concepts.length) prev = new Set(c.concepts);
+    }
+    return marks;
+  }, [cues, durationMs]);
+
+  const lane = "relative h-9 border-b border-border/70";
+  return (
+    <>
+      {" "}
+      {/* Said */}
+      <div className={lane}>
+        {cues.map((c) => {
+          const words = c.transcript.split(/\s+/).filter(Boolean).length;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              aria-label={`${formatTimestamp(c.startMs)} said: ${c.transcript.slice(0, 80) || "no speech"}`}
+              aria-pressed={selectedCueId === c.id}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onSelectCue(c.id)}
+              className={cn(
+                "absolute inset-y-1.5 rounded-[2px] border-r border-background transition-[outline] focus-visible:outline-2 focus-visible:outline-ring",
+                selectedCueId === c.id && "outline-2 outline-foreground",
+              )}
+              style={{
+                left: pct(c.startMs),
+                width: `calc(${pct(c.endMs - c.startMs)} - 1px)`,
+                background: "var(--viz-series-1)",
+                opacity: words === 0 ? 0.08 : 0.2 + 0.75 * (words / maxWords),
+              }}
+            />
+          );
+        })}
+      </div>
+      {/* On screen */}
+      <div className={lane}>
+        {cues.map((c) => (
+          <div
+            key={c.id}
+            className="absolute inset-y-1.5 rounded-[2px] border-r border-background"
+            style={{
+              left: pct(c.startMs),
+              width: `calc(${pct(c.endMs - c.startMs)} - 1px)`,
+              background: "var(--viz-series-3)",
+              opacity: 0.15 + 0.6 * (c.visualNotes.length / maxVisual),
+            }}
+          />
+        ))}
+        {cues.flatMap((c) =>
+          c.frameSeconds.map((s) => (
+            <span
+              key={`${c.id}-${s}`}
+              className="absolute bottom-1 h-1.5 w-px bg-foreground/40"
+              style={{ left: pct(s * 1000) }}
+            />
+          )),
+        )}
+        {cues
+          .filter((c) => c.onScreenText.length > 0)
+          .map((c) => (
+            <Type
+              key={`t-${c.id}`}
+              className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 text-foreground/80"
+              style={{ left: pct((c.startMs + c.endMs) / 2) }}
+              aria-hidden
+            />
+          ))}
+      </div>
+      {/* Concepts */}
+      <div className={cn(lane, "h-12 overflow-hidden")}>
+        {conceptMarks.map((m) => (
+          <button
+            key={`${m.cueId}-${m.concept}`}
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onSelectCue(m.cueId)}
+            title={`${m.concept} · ${formatTimestamp(m.startMs)}`}
+            className="absolute flex max-w-[9rem] items-center gap-1 truncate rounded-sm border bg-card px-1 text-[10px] leading-4 text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            style={{
+              left: pct(m.startMs),
+              top: m.row === 0 ? 4 : 24,
+              borderColor: conceptColor(m.concept),
+            }}
+          >
+            <span
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ background: conceptColor(m.concept) }}
+            />
+            <span className="truncate">{m.concept}</span>
+          </button>
+        ))}
+      </div>
+      {/* Teacher */}
+      <div className="relative h-9">
+        {annotations
+          .filter((a) => a.kind === "EXCLUDE")
+          .map((a) => (
+            <div
+              key={a.id}
+              title="Excluded from suggestions"
+              className="absolute inset-y-1 rounded-[2px] border border-destructive/50 bg-[repeating-linear-gradient(135deg,transparent_0_4px,hsl(var(--destructive)/0.25)_4px_6px)]"
+              style={{
+                left: pct(a.startMs),
+                width: pct(a.endMs - a.startMs),
+              }}
+            />
+          ))}
+        {clips.map((c) => (
+          <div
+            key={c.id}
+            title={`${c.title} (${c.status === "APPROVED" ? "approved" : "draft"})`}
+            className={cn(
+              "absolute top-1.5 h-2.5 rounded-full",
+              c.status === "APPROVED"
+                ? ""
+                : "border border-dashed bg-transparent",
+            )}
+            style={{
+              left: pct(c.startMs),
+              width: pct(c.endMs - c.startMs),
+              background:
+                c.status === "APPROVED" ? "var(--viz-series-2)" : undefined,
+              borderColor: "var(--viz-series-2)",
+            }}
+          />
+        ))}
+        {annotations
+          .filter((a) => a.kind !== "EXCLUDE")
+          .map((a) => (
+            <Flag
+              key={a.id}
+              className="pointer-events-none absolute bottom-0.5 size-3.5"
+              style={{ left: pct(a.startMs), color: "var(--viz-series-2)" }}
+              aria-label={`${a.kind.toLowerCase()} at ${formatTimestamp(a.startMs)}`}
+            />
+          ))}
+        {pins.map((p) => (
+          <Pin
+            key={`${p.startMs}-${p.endMs}`}
+            className="pointer-events-none absolute bottom-0.5 size-3.5 -translate-x-1/2 fill-current text-primary"
+            style={{ left: pct(p.startMs) }}
+            aria-label={`Pinned moment at ${formatTimestamp(p.startMs)}`}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function LaneLabels() {
+  const label =
+    "flex h-9 items-center gap-1.5 border-b border-border/70 pr-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground";
+  return (
+    <div className="col-start-1">
+      <div className={label}>
+        <span
+          className="size-2 rounded-full"
+          style={{ background: "var(--viz-series-1)" }}
+        />
+        Said
+      </div>
+      <div className={label}>
+        <span
+          className="size-2 rounded-full"
+          style={{ background: "var(--viz-series-3)" }}
+        />
+        On screen
+      </div>
+      <div className={cn(label, "h-12")}>
+        <span
+          className="size-2 rounded-full"
+          style={{ background: "var(--viz-series-4)" }}
+        />
+        Concepts
+      </div>
+      <div className={cn(label, "border-b-0")}>
+        <span
+          className="size-2 rounded-full"
+          style={{ background: "var(--viz-series-2)" }}
+        />
+        Teacher
+      </div>
+    </div>
+  );
+}
+
 export function LessonTimeline(props: Props) {
   const {
     durationMs,
@@ -119,45 +359,6 @@ export function LessonTimeline(props: Props) {
     for (let t = 0; t <= durationMs; t += step) out.push(t);
     return out;
   }, [durationMs]);
-
-  const maxWords = useMemo(
-    () =>
-      Math.max(
-        1,
-        ...cues.map((c) => c.transcript.split(/\s+/).filter(Boolean).length),
-      ),
-    [cues],
-  );
-  const maxVisual = useMemo(
-    () => Math.max(1, ...cues.map((c) => c.visualNotes.length)),
-    [cues],
-  );
-
-  // Concept markers only where a concept first appears in a run, packed
-  // greedily into two rows with a minimum gap so labels never collide. The
-  // full list for any moment is always in the inspector.
-  const conceptMarks = useMemo(() => {
-    const marks: {
-      cueId: string;
-      startMs: number;
-      concept: string;
-      row: number;
-    }[] = [];
-    const minGap = durationMs * 0.11;
-    const lastInRow = [-Infinity, -Infinity];
-    let prev = new Set<string>();
-    for (const c of cues) {
-      for (const concept of c.concepts) {
-        if (prev.has(concept)) continue;
-        const row = lastInRow.findIndex((last) => c.startMs - last >= minGap);
-        if (row === -1) continue;
-        lastInRow[row] = c.startMs;
-        marks.push({ cueId: c.id, startMs: c.startMs, concept, row });
-      }
-      if (c.concepts.length) prev = new Set(c.concepts);
-    }
-    return marks;
-  }, [cues, durationMs]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -234,10 +435,6 @@ export function LessonTimeline(props: Props) {
     ? cues.find((c) => hover.ms >= c.startMs && hover.ms < c.endMs)
     : null;
 
-  const lane = "relative h-9 border-b border-border/70";
-  const label =
-    "flex h-9 items-center gap-1.5 border-b border-border/70 pr-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground";
-
   return (
     <div
       className="viz-root select-none"
@@ -269,37 +466,7 @@ export function LessonTimeline(props: Props) {
           ))}
         </button>
 
-        {/* Lane labels */}
-        <div className="col-start-1">
-          <div className={label}>
-            <span
-              className="size-2 rounded-full"
-              style={{ background: "var(--viz-series-1)" }}
-            />
-            Said
-          </div>
-          <div className={label}>
-            <span
-              className="size-2 rounded-full"
-              style={{ background: "var(--viz-series-3)" }}
-            />
-            On screen
-          </div>
-          <div className={cn(label, "h-12")}>
-            <span
-              className="size-2 rounded-full"
-              style={{ background: "var(--viz-series-4)" }}
-            />
-            Concepts
-          </div>
-          <div className={cn(label, "border-b-0")}>
-            <span
-              className="size-2 rounded-full"
-              style={{ background: "var(--viz-series-2)" }}
-            />
-            Teacher
-          </div>
-        </div>
+        <LaneLabels />
 
         {/* Tracks */}
         <div
@@ -317,144 +484,18 @@ export function LessonTimeline(props: Props) {
           }}
           onPointerLeave={() => setHover(null)}
         >
-          {/* Said */}
-          <div className={lane}>
-            {cues.map((c) => {
-              const words = c.transcript.split(/\s+/).filter(Boolean).length;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-label={`${formatTimestamp(c.startMs)} said: ${c.transcript.slice(0, 80) || "no speech"}`}
-                  aria-pressed={selectedCueId === c.id}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => props.onSelectCue(c.id)}
-                  className={cn(
-                    "absolute inset-y-1.5 rounded-[2px] border-r border-background transition-[outline] focus-visible:outline-2 focus-visible:outline-ring",
-                    selectedCueId === c.id && "outline-2 outline-foreground",
-                  )}
-                  style={{
-                    left: pct(c.startMs),
-                    width: `calc(${pct(c.endMs - c.startMs)} - 1px)`,
-                    background: "var(--viz-series-1)",
-                    opacity:
-                      words === 0 ? 0.08 : 0.2 + 0.75 * (words / maxWords),
-                  }}
-                />
-              );
-            })}
-          </div>
-          {/* On screen */}
-          <div className={lane}>
-            {cues.map((c) => (
-              <div
-                key={c.id}
-                className="absolute inset-y-1.5 rounded-[2px] border-r border-background"
-                style={{
-                  left: pct(c.startMs),
-                  width: `calc(${pct(c.endMs - c.startMs)} - 1px)`,
-                  background: "var(--viz-series-3)",
-                  opacity: 0.15 + 0.6 * (c.visualNotes.length / maxVisual),
-                }}
-              />
-            ))}
-            {cues.flatMap((c) =>
-              c.frameSeconds.map((s) => (
-                <span
-                  key={`${c.id}-${s}`}
-                  className="absolute bottom-1 h-1.5 w-px bg-foreground/40"
-                  style={{ left: pct(s * 1000) }}
-                />
-              )),
-            )}
-            {cues
-              .filter((c) => c.onScreenText.length > 0)
-              .map((c) => (
-                <Type
-                  key={`t-${c.id}`}
-                  className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 text-foreground/80"
-                  style={{ left: pct((c.startMs + c.endMs) / 2) }}
-                  aria-hidden
-                />
-              ))}
-          </div>
-          {/* Concepts */}
-          <div className={cn(lane, "h-12 overflow-hidden")}>
-            {conceptMarks.map((m) => (
-              <button
-                key={`${m.cueId}-${m.concept}`}
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => props.onSelectCue(m.cueId)}
-                title={`${m.concept} · ${formatTimestamp(m.startMs)}`}
-                className="absolute flex max-w-[9rem] items-center gap-1 truncate rounded-sm border bg-card px-1 text-[10px] leading-4 text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                style={{
-                  left: pct(m.startMs),
-                  top: m.row === 0 ? 4 : 24,
-                  borderColor: conceptColor(m.concept),
-                }}
-              >
-                <span
-                  className="size-1.5 shrink-0 rounded-full"
-                  style={{ background: conceptColor(m.concept) }}
-                />
-                <span className="truncate">{m.concept}</span>
-              </button>
-            ))}
-          </div>
-          {/* Teacher */}
-          <div className="relative h-9">
-            {annotations
-              .filter((a) => a.kind === "EXCLUDE")
-              .map((a) => (
-                <div
-                  key={a.id}
-                  title="Excluded from suggestions"
-                  className="absolute inset-y-1 rounded-[2px] border border-destructive/50 bg-[repeating-linear-gradient(135deg,transparent_0_4px,hsl(var(--destructive)/0.25)_4px_6px)]"
-                  style={{
-                    left: pct(a.startMs),
-                    width: pct(a.endMs - a.startMs),
-                  }}
-                />
-              ))}
-            {clips.map((c) => (
-              <div
-                key={c.id}
-                title={`${c.title} (${c.status === "APPROVED" ? "approved" : "draft"})`}
-                className={cn(
-                  "absolute top-1.5 h-2.5 rounded-full",
-                  c.status === "APPROVED"
-                    ? ""
-                    : "border border-dashed bg-transparent",
-                )}
-                style={{
-                  left: pct(c.startMs),
-                  width: pct(c.endMs - c.startMs),
-                  background:
-                    c.status === "APPROVED" ? "var(--viz-series-2)" : undefined,
-                  borderColor: "var(--viz-series-2)",
-                }}
-              />
-            ))}
-            {annotations
-              .filter((a) => a.kind !== "EXCLUDE")
-              .map((a) => (
-                <Flag
-                  key={a.id}
-                  className="pointer-events-none absolute bottom-0.5 size-3.5"
-                  style={{ left: pct(a.startMs), color: "var(--viz-series-2)" }}
-                  aria-label={`${a.kind.toLowerCase()} at ${formatTimestamp(a.startMs)}`}
-                />
-              ))}
-            {pins.map((p) => (
-              <Pin
-                key={`${p.startMs}-${p.endMs}`}
-                className="pointer-events-none absolute bottom-0.5 size-3.5 -translate-x-1/2 fill-current text-primary"
-                style={{ left: pct(p.startMs) }}
-                aria-label={`Pinned moment at ${formatTimestamp(p.startMs)}`}
-              />
-            ))}
-          </div>
+          <TimelineLanes
+            {...{
+              cues,
+              annotations,
+              clips,
+              pins,
+              durationMs,
+              selectedCueId,
+              pct,
+            }}
+            onSelectCue={props.onSelectCue}
+          />
 
           {/* Search matches */}
           {hits.map((h) => (

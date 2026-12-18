@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { readVideoResponse } from "./read-video-response";
 import { cn } from "@/lib/utils";
 
 type Preview = {
@@ -46,6 +47,120 @@ const COVERAGE = [
       "Also describes frames, formulas and demonstrations on the local model host.",
   },
 ] as const;
+
+function VideoPreview({ preview }: { preview: Preview }) {
+  return (
+    <div className="flex gap-3 rounded-[var(--radius)] border p-2.5">
+      {/* eslint-disable-next-line @next/next/no-img-element -- YouTube thumbnail */}
+      <img
+        src={`https://i.ytimg.com/vi/${preview.youtubeId}/mqdefault.jpg`}
+        alt=""
+        className="h-16 w-28 shrink-0 rounded-sm bg-muted object-cover"
+        referrerPolicy="no-referrer"
+      />
+      <div className="min-w-0 text-sm">
+        <p className="truncate font-medium">
+          {preview.title ?? "Title unavailable"}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {preview.channelTitle ?? "Uploader unavailable"}
+        </p>
+        <p
+          className={cn(
+            "mt-1 flex items-center gap-1 text-xs",
+            preview.availability === "AVAILABLE"
+              ? "text-green-700 dark:text-green-400"
+              : "text-yellow-800 dark:text-yellow-300",
+          )}
+        >
+          {preview.availability === "AVAILABLE" ? (
+            <>
+              <CheckCircle2 className="size-3.5" /> Embeddable
+            </>
+          ) : (
+            <>
+              <AlertTriangle className="size-3.5" />
+              {preview.availability === "EMBED_BLOCKED"
+                ? "The owner disabled embedding"
+                : preview.availability === "REMOVED"
+                  ? "Private or removed"
+                  : `Couldn't confirm availability (${preview.lookupNote ?? "offline"})`}
+            </>
+          )}
+        </p>
+        {preview.existing && (
+          <p className="text-xs text-destructive">
+            Already in this class as “{preview.existing.title}”.
+          </p>
+        )}
+        {preview.pilotEvidenceAvailable && (
+          <p className="text-xs text-muted-foreground">
+            Pilot evidence exists for this video: analysis will replay it.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CoverageOptions({
+  coverage,
+  setCoverage,
+}: {
+  coverage: string;
+  setCoverage: (value: string) => void;
+}) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-sm font-medium">Search coverage</legend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {COVERAGE.map((c) => (
+          <label
+            key={c.value}
+            className={cn(
+              "cursor-pointer rounded-[var(--radius)] border p-2.5 text-sm",
+              coverage === c.value
+                ? "border-foreground bg-accent/50"
+                : "hover:bg-accent/30",
+            )}
+          >
+            <input
+              type="radio"
+              name="coverage"
+              value={c.value}
+              checked={coverage === c.value}
+              onChange={() => setCoverage(c.value)}
+              className="sr-only"
+            />
+            <span className="block font-medium">{c.label}</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              {c.detail}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function canAddLesson(
+  preview: Preview | null,
+  title: string,
+  durationMs: number | null,
+  share: boolean,
+  permitted: boolean,
+) {
+  return (
+    !!preview &&
+    !preview.existing &&
+    preview.availability !== "REMOVED" &&
+    preview.availability !== "EMBED_BLOCKED" &&
+    !!title.trim() &&
+    !!durationMs &&
+    share &&
+    permitted
+  );
+}
 
 export function AddYouTubeDialog({
   classId,
@@ -84,8 +199,11 @@ export function AddYouTubeDialog({
           `/api/classes/${classId}/materials/youtube/preview?url=${encodeURIComponent(url)}`,
           { signal: ctrl.signal },
         );
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Couldn't check that link.");
+        const data = await readVideoResponse<Preview>(
+          res,
+          "Couldn't check that link.",
+        );
+        if (ctrl.signal.aborted) return;
         setPreview(data);
         setTitle((t) => t || data.title || "");
         if (data.knownDurationMs)
@@ -108,6 +226,8 @@ export function AddYouTubeDialog({
 
   const reset = () => {
     setUrl("");
+    setChecking(false);
+    setTopicId("");
     setPreview(null);
     setPreviewError(null);
     setTitle("");
@@ -120,19 +240,13 @@ export function AddYouTubeDialog({
 
   const durationMs = parseTimestamp(duration);
   const analyze = coverage !== "LINK_ONLY";
-  const blocked =
-    preview &&
-    (preview.availability === "REMOVED" ||
-      preview.availability === "EMBED_BLOCKED");
-  const canSave =
-    !!id &&
-    !!preview &&
-    !blocked &&
-    !preview.existing &&
-    !!title.trim() &&
-    !!durationMs &&
-    share &&
-    (!analyze || rights);
+  const canSave = canAddLesson(
+    preview,
+    title,
+    durationMs,
+    share,
+    !analyze || rights,
+  );
 
   const submit = async () => {
     setSaving(true);
@@ -152,8 +266,10 @@ export function AddYouTubeDialog({
           shareConfirmed: share,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Couldn't add the lesson.");
+      const data = await readVideoResponse<{ materialId: string }>(
+        res,
+        "Couldn't add the lesson.",
+      );
       setOpen(false);
       reset();
       onCreated(data.materialId);
@@ -185,9 +301,8 @@ export function AddYouTubeDialog({
         </DialogDescription>
         <form
           className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSave) submit();
+          action={async () => {
+            if (canSave && !saving) await submit();
           }}
         >
           <div className="space-y-1.5">
@@ -198,8 +313,8 @@ export function AddYouTubeDialog({
               id="yt-url"
               value={url}
               onChange={(e) => {
+                if (parseYouTubeId(e.target.value) !== id) reset();
                 setUrl(e.target.value);
-                setPreview(null);
               }}
               placeholder="https://www.youtube.com/watch?v=…"
               className="h-10 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-sm"
@@ -221,59 +336,7 @@ export function AddYouTubeDialog({
             </p>
           )}
 
-          {preview && (
-            <div className="flex gap-3 rounded-[var(--radius)] border p-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube thumbnail */}
-              <img
-                src={`https://i.ytimg.com/vi/${preview.youtubeId}/mqdefault.jpg`}
-                alt=""
-                className="h-16 w-28 shrink-0 rounded-sm bg-muted object-cover"
-                referrerPolicy="no-referrer"
-              />
-              <div className="min-w-0 text-sm">
-                <p className="truncate font-medium">
-                  {preview.title ?? "Title unavailable"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {preview.channelTitle ?? "Uploader unavailable"}
-                </p>
-                <p
-                  className={cn(
-                    "mt-1 flex items-center gap-1 text-xs",
-                    preview.availability === "AVAILABLE"
-                      ? "text-green-700 dark:text-green-400"
-                      : "text-yellow-800 dark:text-yellow-300",
-                  )}
-                >
-                  {preview.availability === "AVAILABLE" ? (
-                    <>
-                      <CheckCircle2 className="size-3.5" /> Embeddable
-                    </>
-                  ) : (
-                    <>
-                      <AlertTriangle className="size-3.5" />
-                      {preview.availability === "EMBED_BLOCKED"
-                        ? "The owner disabled embedding"
-                        : preview.availability === "REMOVED"
-                          ? "Private or removed"
-                          : `Couldn't confirm availability (${preview.lookupNote ?? "offline"})`}
-                    </>
-                  )}
-                </p>
-                {preview.existing && (
-                  <p className="text-xs text-destructive">
-                    Already in this class as “{preview.existing.title}”.
-                  </p>
-                )}
-                {preview.pilotEvidenceAvailable && (
-                  <p className="text-xs text-muted-foreground">
-                    Pilot evidence exists for this video: analysis will replay
-                    it.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+          {preview && <VideoPreview preview={preview} />}
 
           <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
             <div className="space-y-1.5">
@@ -324,35 +387,7 @@ export function AddYouTubeDialog({
             </div>
           )}
 
-          <fieldset className="space-y-1.5">
-            <legend className="text-sm font-medium">Search coverage</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {COVERAGE.map((c) => (
-                <label
-                  key={c.value}
-                  className={cn(
-                    "cursor-pointer rounded-[var(--radius)] border p-2.5 text-sm",
-                    coverage === c.value
-                      ? "border-foreground bg-accent/50"
-                      : "hover:bg-accent/30",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="coverage"
-                    value={c.value}
-                    checked={coverage === c.value}
-                    onChange={() => setCoverage(c.value)}
-                    className="sr-only"
-                  />
-                  <span className="block font-medium">{c.label}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {c.detail}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <CoverageOptions coverage={coverage} setCoverage={setCoverage} />
 
           <div className="space-y-2 text-sm">
             {analyze && (
@@ -389,7 +424,10 @@ export function AddYouTubeDialog({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                reset();
+                setOpen(false);
+              }}
             >
               Cancel
             </Button>

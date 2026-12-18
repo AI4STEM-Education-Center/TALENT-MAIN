@@ -100,15 +100,11 @@ async function main() {
     hashed,
   );
   await ensureUser("video-admin", "ADMIN", "Avery", "Admin", hashed);
-  const teacher = await prisma.teacher.findUniqueOrThrow({
-    where: { userId: teacherUser.id },
-  });
-  const student = await prisma.student.findUniqueOrThrow({
-    where: { userId: studentUser.id },
-  });
-  const outsider = await prisma.student.findUniqueOrThrow({
-    where: { userId: outsiderUser.id },
-  });
+  const [teacher, student, outsider] = await Promise.all([
+    prisma.teacher.findUniqueOrThrow({ where: { userId: teacherUser.id } }),
+    prisma.student.findUniqueOrThrow({ where: { userId: studentUser.id } }),
+    prisma.student.findUniqueOrThrow({ where: { userId: outsiderUser.id } }),
+  ]);
 
   // ── Reset previous demo rows (demo teacher only) ─────────────────────────
   await prisma.learningMaterial.deleteMany({

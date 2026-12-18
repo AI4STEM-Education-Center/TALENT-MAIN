@@ -101,7 +101,7 @@ function visualLines(notes: string): { s: number | null; text: string }[] {
     .split(/(?:^|\s)(?=(?:At\s)?\d{1,4}s[:,])/)
     .map((p) => p.trim())
     .filter(Boolean);
-  return parts.map((p) => {
+  return Array.from(new Set(parts), (p) => {
     const m = /^(?:At\s)?(\d{1,4})s[:,]\s*/.exec(p);
     return m
       ? { s: Number(m[1]), text: p.slice(m[0].length) }
@@ -109,18 +109,7 @@ function visualLines(notes: string): { s: number | null; text: string }[] {
   });
 }
 
-export function MomentInspector({
-  cue,
-  annotations,
-  match,
-  canEdit,
-  saving,
-  onPlay,
-  onSeek,
-  onSelectRange,
-  onAdd,
-  onDelete,
-}: {
+type InspectorProps = {
   cue: InspectorCue | null;
   annotations: InspectorAnnotation[];
   match: MatchExplanation | null;
@@ -137,13 +126,255 @@ export function MomentInspector({
     shared: boolean;
   }) => Promise<boolean>;
   onDelete: (id: string) => void;
-}) {
+};
+const section =
+  "space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0";
+const heading =
+  "flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
+
+function WhyMatched({ match }: { match: MatchExplanation }) {
+  const terms = match.matchedTerms;
+  return (
+    <div className="rounded-[var(--radius)] border border-primary/40 bg-accent/60 p-3 text-sm">
+      <p className="font-medium text-accent-foreground">
+        Why match {match.rank} was found
+      </p>
+      <ul className="mt-1.5 space-y-1 text-[13px] text-foreground/90">
+        {match.ranks.lexical && (
+          <li>
+            <span className="font-medium">Words</span> ranked #
+            {match.ranks.lexical}
+            {terms.length > 0 && (
+              <> · matched {terms.map((t) => `“${t}”`).join(", ")}</>
+            )}
+            {match.viaTeacherNote && " · via a teacher note"}
+          </li>
+        )}
+        {match.ranks.text && (
+          <li>
+            <span className="font-medium">Meaning of the description</span>{" "}
+            ranked #{match.ranks.text}
+          </li>
+        )}
+        {match.ranks.media && (
+          <li>
+            <span className="font-medium">Picture and sound</span> ranked #
+            {match.ranks.media}
+          </li>
+        )}
+        {match.rerankPosition && (
+          <li>
+            <span className="font-medium">Local Qwen4</span> placed it #
+            {match.rerankPosition} after reading the descriptions
+          </li>
+        )}
+        {match.support?.status === "supported" && (
+          <li>
+            <span className="font-medium">Support check passed</span>
+            {match.support.evidence ? <> · “{match.support.evidence}”</> : null}
+          </li>
+        )}
+        {match.support?.status === "unsupported" && (
+          <li className="text-destructive">
+            Support check: the description doesn’t clearly answer the request.
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+function NoteEditor({
+  cue,
+  saving,
+  onAdd,
+}: Pick<InspectorProps, "saving" | "onAdd"> & { cue: InspectorCue }) {
   const [kind, setKind] = useState("NOTE");
   const [field, setField] = useState("description");
   const [body, setBody] = useState("");
   const [visibility, setVisibility] = useState<"STAFF" | "STUDENT">("STAFF");
   const [shared, setShared] = useState(false);
+  return (
+    <form
+      className="space-y-2 rounded-[var(--radius)] border bg-muted/40 p-3"
+      action={async () => {
+        const ok = await onAdd({
+          kind,
+          field: kind === "CORRECTION" ? field : null,
+          body,
+          visibility: kind === "NOTE" ? visibility : "STAFF",
+          shared,
+        });
+        if (ok) setBody("");
+      }}
+    >
+      <div
+        className="flex flex-wrap gap-1"
+        role="radiogroup"
+        aria-label="Kind of note"
+      >
+        {Object.entries(KIND_LABEL).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            onClick={() => setKind(k)}
+            className={cn(
+              "rounded-sm border px-2 py-1 text-xs",
+              kind === k
+                ? "border-foreground bg-foreground text-background"
+                : "bg-background hover:bg-accent",
+            )}
+          >
+            {k === "EXCLUDE" ? "Exclude" : label}
+          </button>
+        ))}
+      </div>
+      {kind === "CORRECTION" && (
+        <label className="flex items-center gap-2 text-xs">
+          Replaces the
+          <select
+            value={field}
+            onChange={(e) => setField(e.target.value)}
+            className="rounded-sm border bg-background px-1.5 py-1 text-xs"
+          >
+            <option value="description">
+              AI description (re-indexes search)
+            </option>
+            <option value="transcript">transcript</option>
+            <option value="visual">visual notes</option>
+          </select>
+        </label>
+      )}
+      {kind !== "EXCLUDE" ? (
+        <Textarea
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={kind === "SYNONYM" ? 2 : 3}
+          placeholder={
+            kind === "SYNONYM"
+              ? "Words your class uses for this, e.g. lazy susan, swivel stool"
+              : kind === "CORRECTION"
+                ? "The corrected text. The original machine output is kept."
+                : "What should a student or colleague notice here?"
+          }
+          aria-label="Note text"
+          className="text-sm"
+        />
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Hides {formatTimestamp(cue.startMs)}–{formatTimestamp(cue.endMs)} from
+          automatic suggestions. Manual clips and full playback still work.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+        {kind === "NOTE" && (
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={visibility === "STUDENT"}
+              onChange={(e) =>
+                setVisibility(e.target.checked ? "STUDENT" : "STAFF")
+              }
+            />
+            Students can see it
+          </label>
+        )}
+        <label className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={shared}
+            onChange={(e) => setShared(e.target.checked)}
+          />
+          Apply to every class with this video
+        </label>
+        <Button
+          type="submit"
+          size="sm"
+          className="ml-auto"
+          disabled={saving || (kind !== "EXCLUDE" && !body.trim())}
+        >
+          {saving && <Loader2 className="size-3.5 animate-spin" />} Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+function TeacherNotes({
+  mine,
+  canEdit,
+  onDelete,
+}: {
+  mine: InspectorAnnotation[];
+  canEdit: boolean;
+  onDelete: InspectorProps["onDelete"];
+}) {
+  return (
+    <>
+      {" "}
+      <h4 className={heading}>
+        <Users className="size-3.5" aria-hidden /> Teacher notes
+      </h4>
+      {mine.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          No notes on this moment yet.
+        </p>
+      )}
+      <ul className="space-y-2">
+        {mine.map((a) => (
+          <li
+            key={a.id}
+            className="group rounded-[var(--radius)] border p-2.5 text-sm"
+          >
+            <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="font-semibold uppercase tracking-wide text-foreground">
+                {KIND_LABEL[a.kind] ?? a.kind}
+                {a.field ? ` · ${a.field}` : ""}
+              </span>
+              <span>
+                {a.visibility === "STUDENT"
+                  ? "Students see this"
+                  : "Staff only"}
+              </span>
+              <span>· {a.classId ? "this class" : "all classes"}</span>
+              <span>· {a.author}</span>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(a.id)}
+                  className="ml-auto rounded-sm p-1 opacity-60 hover:bg-destructive/10 hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
+                  aria-label="Delete note"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </div>
+            {a.body ? (
+              <p>{a.body}</p>
+            ) : (
+              <p className="text-muted-foreground">
+                This range is excluded from suggestions.
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
+export function MomentInspector({
+  cue,
+  annotations,
+  match,
+  canEdit,
+  saving,
+  onPlay,
+  onSeek,
+  onSelectRange,
+  onAdd,
+  onDelete,
+}: InspectorProps) {
   if (!cue)
     return (
       <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-[var(--radius)] border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -161,11 +392,6 @@ export function MomentInspector({
     mine.filter((a) => a.kind === "CORRECTION" && a.field === f).at(-1);
   const lines = visualLines(cue.visualNotes);
   const terms = match?.matchedTerms ?? [];
-
-  const section =
-    "space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0";
-  const heading =
-    "flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 
   return (
     <div
@@ -198,59 +424,7 @@ export function MomentInspector({
           </div>
         </div>
 
-        {match && (
-          <div className="rounded-[var(--radius)] border border-primary/40 bg-accent/60 p-3 text-sm">
-            <p className="font-medium text-accent-foreground">
-              Why match {match.rank} was found
-            </p>
-            <ul className="mt-1.5 space-y-1 text-[13px] text-foreground/90">
-              {match.ranks.lexical && (
-                <li>
-                  <span className="font-medium">Words</span> ranked #
-                  {match.ranks.lexical}
-                  {terms.length > 0 && (
-                    <> · matched {terms.map((t) => `“${t}”`).join(", ")}</>
-                  )}
-                  {match.viaTeacherNote && " · via a teacher note"}
-                </li>
-              )}
-              {match.ranks.text && (
-                <li>
-                  <span className="font-medium">
-                    Meaning of the description
-                  </span>{" "}
-                  ranked #{match.ranks.text}
-                </li>
-              )}
-              {match.ranks.media && (
-                <li>
-                  <span className="font-medium">Picture and sound</span> ranked
-                  #{match.ranks.media}
-                </li>
-              )}
-              {match.rerankPosition && (
-                <li>
-                  <span className="font-medium">Local Qwen4</span> placed it #
-                  {match.rerankPosition} after reading the descriptions
-                </li>
-              )}
-              {match.support?.status === "supported" && (
-                <li>
-                  <span className="font-medium">Support check passed</span>
-                  {match.support.evidence ? (
-                    <> · “{match.support.evidence}”</>
-                  ) : null}
-                </li>
-              )}
-              {match.support?.status === "unsupported" && (
-                <li className="text-destructive">
-                  Support check: the description doesn’t clearly answer the
-                  request.
-                </li>
-              )}
-            </ul>
-          </div>
-        )}
+        {match && <WhyMatched match={match} />}
 
         <section className={section} aria-label="What is said">
           <h4 className={heading}>
@@ -299,9 +473,8 @@ export function MomentInspector({
             </div>
           )}
           <ol className="space-y-1 text-sm">
-            {lines.map((l, i) => (
-              // eslint-disable-next-line react/no-array-index-key -- observation lines have no id
-              <li key={i} className="flex gap-2">
+            {lines.map((l) => (
+              <li key={JSON.stringify([l.s, l.text])} className="flex gap-2">
                 {l.s !== null ? (
                   <button
                     type="button"
@@ -404,160 +577,9 @@ export function MomentInspector({
         </section>
 
         <section className={section} aria-label="Teacher notes">
-          <h4 className={heading}>
-            <Users className="size-3.5" aria-hidden /> Teacher notes
-          </h4>
-          {mine.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No notes on this moment yet.
-            </p>
-          )}
-          <ul className="space-y-2">
-            {mine.map((a) => (
-              <li
-                key={a.id}
-                className="group rounded-[var(--radius)] border p-2.5 text-sm"
-              >
-                <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <span className="font-semibold uppercase tracking-wide text-foreground">
-                    {KIND_LABEL[a.kind] ?? a.kind}
-                    {a.field ? ` · ${a.field}` : ""}
-                  </span>
-                  <span>
-                    {a.visibility === "STUDENT"
-                      ? "Students see this"
-                      : "Staff only"}
-                  </span>
-                  <span>· {a.classId ? "this class" : "all classes"}</span>
-                  <span>· {a.author}</span>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => onDelete(a.id)}
-                      className="ml-auto rounded-sm p-1 opacity-60 hover:bg-destructive/10 hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
-                      aria-label="Delete note"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-                {a.body ? (
-                  <p>{a.body}</p>
-                ) : (
-                  <p className="text-muted-foreground">
-                    This range is excluded from suggestions.
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
+          <TeacherNotes mine={mine} canEdit={canEdit} onDelete={onDelete} />
           {canEdit && (
-            <form
-              className="space-y-2 rounded-[var(--radius)] border bg-muted/40 p-3"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const ok = await onAdd({
-                  kind,
-                  field: kind === "CORRECTION" ? field : null,
-                  body,
-                  visibility: kind === "NOTE" ? visibility : "STAFF",
-                  shared,
-                });
-                if (ok) setBody("");
-              }}
-            >
-              <div
-                className="flex flex-wrap gap-1"
-                role="radiogroup"
-                aria-label="Kind of note"
-              >
-                {Object.entries(KIND_LABEL).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    role="radio"
-                    aria-checked={kind === k}
-                    onClick={() => setKind(k)}
-                    className={cn(
-                      "rounded-sm border px-2 py-1 text-xs",
-                      kind === k
-                        ? "border-foreground bg-foreground text-background"
-                        : "bg-background hover:bg-accent",
-                    )}
-                  >
-                    {k === "EXCLUDE" ? "Exclude" : label}
-                  </button>
-                ))}
-              </div>
-              {kind === "CORRECTION" && (
-                <label className="flex items-center gap-2 text-xs">
-                  Replaces the
-                  <select
-                    value={field}
-                    onChange={(e) => setField(e.target.value)}
-                    className="rounded-sm border bg-background px-1.5 py-1 text-xs"
-                  >
-                    <option value="description">
-                      AI description (re-indexes search)
-                    </option>
-                    <option value="transcript">transcript</option>
-                    <option value="visual">visual notes</option>
-                  </select>
-                </label>
-              )}
-              {kind !== "EXCLUDE" ? (
-                <Textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  rows={kind === "SYNONYM" ? 2 : 3}
-                  placeholder={
-                    kind === "SYNONYM"
-                      ? "Words your class uses for this, e.g. lazy susan, swivel stool"
-                      : kind === "CORRECTION"
-                        ? "The corrected text. The original machine output is kept."
-                        : "What should a student or colleague notice here?"
-                  }
-                  aria-label="Note text"
-                  className="text-sm"
-                />
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Hides {formatTimestamp(cue.startMs)}–
-                  {formatTimestamp(cue.endMs)} from automatic suggestions.
-                  Manual clips and full playback still work.
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                {kind === "NOTE" && (
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={visibility === "STUDENT"}
-                      onChange={(e) =>
-                        setVisibility(e.target.checked ? "STUDENT" : "STAFF")
-                      }
-                    />
-                    Students can see it
-                  </label>
-                )}
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={shared}
-                    onChange={(e) => setShared(e.target.checked)}
-                  />
-                  Apply to every class with this video
-                </label>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="ml-auto"
-                  disabled={saving || (kind !== "EXCLUDE" && !body.trim())}
-                >
-                  {saving && <Loader2 className="size-3.5 animate-spin" />} Save
-                </Button>
-              </div>
-            </form>
+            <NoteEditor key={cue.id} cue={cue} saving={saving} onAdd={onAdd} />
           )}
         </section>
       </div>
