@@ -53,12 +53,6 @@ export function pageNumber(value: string | string[] | undefined) {
   return Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1_000_000) : 1;
 }
 
-function epochMsSql(columnRef: string): Prisma.Sql {
-  return Prisma.raw(
-    `CAST(ROUND(CASE WHEN typeof(${columnRef}) IN ('integer', 'real') THEN ${columnRef} ELSE unixepoch(${columnRef}, 'subsec') * 1000.0 END) AS INTEGER)`,
-  );
-}
-
 function escapeLike(value: string): string {
   return value
     .replaceAll("\\", "\\\\")
@@ -94,7 +88,7 @@ type UsageKindSqlConfig = {
   tableSql: Prisma.Sql;
   targetType: ResearchAnnotationTargetType;
   targetIdSql: Prisma.Sql;
-  sortCol: string;
+  sortEpochMsSql: Prisma.Sql;
   extraWhere: Prisma.Sql | null;
   hasStudentNameSnapshot: boolean;
 };
@@ -109,7 +103,9 @@ const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
     tableSql: Prisma.raw('"ExamResult"'),
     targetType: "USAGE_QUIZ_ATTEMPT",
     targetIdSql: Prisma.raw("t.quizAttemptId"),
-    sortCol: "t.completedAt",
+    sortEpochMsSql: Prisma.raw(
+      "CAST(ROUND(CASE WHEN typeof(t.completedAt) IN ('integer', 'real') THEN t.completedAt ELSE unixepoch(t.completedAt, 'subsec') * 1000.0 END) AS INTEGER)",
+    ),
     extraWhere: null,
     hasStudentNameSnapshot: true,
   },
@@ -117,7 +113,9 @@ const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
     tableSql: Prisma.raw('"QuizAttempt"'),
     targetType: "USAGE_QUIZ_ATTEMPT",
     targetIdSql: Prisma.raw("t.id"),
-    sortCol: "t.startedAt",
+    sortEpochMsSql: Prisma.raw(
+      "CAST(ROUND(CASE WHEN typeof(t.startedAt) IN ('integer', 'real') THEN t.startedAt ELSE unixepoch(t.startedAt, 'subsec') * 1000.0 END) AS INTEGER)",
+    ),
     extraWhere: Prisma.raw("t.completedAt IS NULL"),
     hasStudentNameSnapshot: false,
   },
@@ -125,7 +123,9 @@ const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
     tableSql: Prisma.raw('"QuizPracticeAttempt"'),
     targetType: "USAGE_PRACTICE",
     targetIdSql: Prisma.raw("t.id"),
-    sortCol: "t.startedAt",
+    sortEpochMsSql: Prisma.raw(
+      "CAST(ROUND(CASE WHEN typeof(t.startedAt) IN ('integer', 'real') THEN t.startedAt ELSE unixepoch(t.startedAt, 'subsec') * 1000.0 END) AS INTEGER)",
+    ),
     extraWhere: null,
     hasStudentNameSnapshot: false,
   },
@@ -133,7 +133,9 @@ const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
     tableSql: Prisma.raw('"SimulationSession"'),
     targetType: "USAGE_SIMULATION",
     targetIdSql: Prisma.raw("t.id"),
-    sortCol: "t.startedAt",
+    sortEpochMsSql: Prisma.raw(
+      "CAST(ROUND(CASE WHEN typeof(t.startedAt) IN ('integer', 'real') THEN t.startedAt ELSE unixepoch(t.startedAt, 'subsec') * 1000.0 END) AS INTEGER)",
+    ),
     extraWhere: null,
     hasStudentNameSnapshot: false,
   },
@@ -141,7 +143,9 @@ const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
     tableSql: Prisma.raw('"LearningResourceSession"'),
     targetType: "USAGE_MATERIAL",
     targetIdSql: Prisma.raw("t.id"),
-    sortCol: "t.openedAt",
+    sortEpochMsSql: Prisma.raw(
+      "CAST(ROUND(CASE WHEN typeof(t.openedAt) IN ('integer', 'real') THEN t.openedAt ELSE unixepoch(t.openedAt, 'subsec') * 1000.0 END) AS INTEGER)",
+    ),
     extraWhere: null,
     hasStudentNameSnapshot: false,
   },
@@ -295,7 +299,7 @@ async function queryUsagePageIds(opts: {
       LEFT JOIN "Student" s ON s.id = t.studentId
       LEFT JOIN "User" u ON u.id = s.userId
       WHERE ${whereSql}
-      ORDER BY ${epochMsSql(cfg.sortCol)} DESC, t.id DESC
+      ORDER BY ${cfg.sortEpochMsSql} DESC, t.id DESC
       LIMIT ${PAGE_SIZE} OFFSET ${offset}
     `),
   ]);
