@@ -33,6 +33,7 @@ services:
     environment:
       NODE_ENV: production
       APP_ENV: dev
+      VIDEO_FEATURE_ENABLED: "true"
       APP_URL: ${DEV_APP_URL}
       APP_BASE_URL: ${DEV_APP_URL}
       # Dev shares the bucket with prod but has a separate database. Namespace
@@ -68,6 +69,7 @@ services:
     environment:
       NODE_ENV: production
       APP_ENV: dev
+      VIDEO_FEATURE_ENABLED: "true"
       APP_URL: ${DEV_APP_URL}
       APP_BASE_URL: ${DEV_APP_URL}
       S3_KEY_PREFIX: "dev/"

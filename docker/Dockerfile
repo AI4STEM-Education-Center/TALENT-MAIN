@@ -23,6 +23,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 FROM base AS builder
 
 ARG APP_ENV=dev
+ARG NEXT_PUBLIC_VIDEO_FEATURE_ENABLED=false
 ENV APP_ENV=${APP_ENV}
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -40,6 +41,14 @@ RUN npx esbuild src/worker.ts --bundle --platform=node --target=node20 \
       --external:@prisma/client \
       --external:@prisma/adapter-better-sqlite3 \
       --external:better-sqlite3
+
+# Only the dev deployment gets the replay data and executable. No models or media.
+RUN mkdir -p dist/dev-fixtures && if [ "$APP_ENV" = dev ] && [ "$NEXT_PUBLIC_VIDEO_FEATURE_ENABLED" = true ]; then \
+    npx esbuild prisma/seed-dev-videos.ts --bundle --platform=node --target=node24 \
+      --external:@prisma/client --external:@prisma/adapter-better-sqlite3 \
+      --outfile=dist/dev-fixtures/seed-dev-videos.cjs && \
+    cp --parents scripts/video-pilot/results/segments.jsonl scripts/video-pilot/results/descriptions.jsonl \
+      scripts/video-pilot/benchmark/platform/results/ranking.json dist/dev-fixtures/; fi
 
 # ── Stage 2.5: Standalone Prisma CLI for the startup migration ──────────────────
 # docker-entrypoint.sh runs `prisma db push` at container start. The Prisma 7 CLI
@@ -124,6 +133,7 @@ COPY --chown=nextjs:nodejs --from=builder /app/src/lib/db-url.ts ./src/lib/db-ur
 COPY --chown=nextjs:nodejs --from=builder /app/version.json ./version.json
 COPY --chown=nextjs:nodejs --from=builder /app/CHANGELOG.md ./CHANGELOG.md
 COPY --chown=nextjs:nodejs --from=builder /app/dist/worker.js ./worker.js
+COPY --chown=nextjs:nodejs --from=builder /app/dist/dev-fixtures/ ./
 COPY --chown=nextjs:nodejs --from=builder /app/node_modules/@russellthehippo ./node_modules/@russellthehippo
 # better-sqlite3 ships a native binary that can't be bundled; the worker keeps it
 # external and the web server's traced copy also resolves it from here.
