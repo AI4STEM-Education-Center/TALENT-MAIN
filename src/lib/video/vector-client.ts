@@ -6,7 +6,21 @@
  * caller can fall back to FTS-only results.
  */
 
-export type VectorHit = { revisionId: string; key: string; score: number };
+import { z } from "zod";
+
+const hit = z.object({
+  revisionId: z.string(),
+  key: z.string(),
+  score: z.number(),
+});
+const ranking = z.object({
+  encoder: z.string(),
+  text: z.array(hit),
+  media: z.array(hit),
+  missing: z.array(z.string()).default([]),
+  ms: z.number(),
+});
+export type VectorHit = z.infer<typeof hit>;
 export type VectorResult =
   | {
       ok: true;
@@ -42,10 +56,11 @@ async function call<T>(
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-    if (!res.ok)
-      return { ok: false, reason: data.error ?? `HTTP ${res.status}` };
-    return { ok: true, data };
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    const data = await res.json();
+    if (!data || typeof data !== "object")
+      return { ok: false, reason: "Invalid search response" };
+    return { ok: true, data: data as T };
   } catch (err) {
     const name = err instanceof Error ? err.name : "";
     return {
@@ -78,25 +93,25 @@ export async function vectorSearch(
       missing: [],
       ms: 0,
     };
-  const r = await call<{
-    encoder: string;
-    text: VectorHit[];
-    media: VectorHit[];
-    missing: string[];
-    ms: number;
-  }>("/search", { method: "POST", body: { query, revisionIds, k } }, 2500);
+  const r = await call<unknown>(
+    "/search",
+    { method: "POST", body: { query, revisionIds, k } },
+    2500,
+  );
   if (!r.ok) return r;
+  const parsed = ranking.safeParse(r.data);
+  if (!parsed.success) return { ok: false, reason: "Invalid search response" };
   const allowed = new Set(revisionIds);
   // Never trust the remote side's filtering alone.
-  const keep = (hits: VectorHit[]) =>
-    (hits ?? []).filter((h) => allowed.has(h.revisionId));
+  const keep = (h: VectorHit) => allowed.has(h.revisionId);
+  const { text, media, missing, encoder, ms } = parsed.data;
   return {
     ok: true,
-    encoder: r.data.encoder,
-    text: keep(r.data.text),
-    media: keep(r.data.media),
-    missing: r.data.missing ?? [],
-    ms: r.data.ms,
+    encoder,
+    text: text.filter(keep),
+    media: media.filter(keep),
+    missing: missing.filter((id) => allowed.has(id)),
+    ms,
   };
 }
 

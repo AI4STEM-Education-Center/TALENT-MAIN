@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readVideoResponse } from "./read-video-response";
 import Link from "next/link";
 import { ArrowLeft, FlaskConical, Plus, Radio, X } from "lucide-react";
 import { formatTimestamp } from "@/lib/video/core";
@@ -55,21 +56,10 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
-  return data;
+  return readVideoResponse<T>(res, "Request failed (" + res.status + ")");
 }
 
-export function VideoStudio({
-  classId,
-  className,
-  backHref,
-  basePath,
-  initialData,
-  initialVideos,
-  topics,
-  viewerRole,
-}: {
+type StudioProps = {
   classId: string;
   className: string;
   backHref: string;
@@ -78,7 +68,14 @@ export function VideoStudio({
   initialVideos: StudioVideo[];
   topics: { id: string; name: string }[];
   viewerRole: "TEACHER" | "ADMIN";
-}) {
+};
+function useStudioController({
+  initialData,
+  initialVideos,
+  classId,
+  basePath,
+  className,
+}: StudioProps) {
   const [data, setData] = useState<StudioData>(initialData);
   const [videos, setVideos] = useState(initialVideos);
   const materialId = data.material.id;
@@ -299,6 +296,69 @@ export function VideoStudio({
     }
   };
 
+  const selectedCue = data.cues.find((c) => c.id === selectedCueId) ?? null;
+
+  return {
+    data,
+    videos,
+    materialId,
+    player,
+    selectedCueId,
+    setSelectedCueId,
+    selection,
+    setSelection,
+    draft,
+    setDraft,
+    playhead,
+    setPlayhead,
+    cued,
+    search,
+    setSearch,
+    activeHit,
+    setActiveHit,
+    busy,
+    setBusy,
+    notice,
+    setNotice,
+    clipError,
+    setClipError,
+    studentView,
+    setStudentView,
+    tab,
+    setTab,
+    toolsPanel,
+    searchSeq,
+    say,
+    reload,
+    refreshList,
+    running,
+    switchVideo,
+    runSearch,
+    candidateKey,
+    focusCandidate,
+    trimCandidate,
+    decide,
+    selectedCue,
+  };
+}
+type StudioController = ReturnType<typeof useStudioController>;
+function clipActions(
+  classId: string,
+  {
+    selection,
+    data,
+    setBusy,
+    setClipError,
+    draft,
+    activeHit,
+    materialId,
+    reload,
+    say,
+    setDraft,
+    setSelection,
+    refreshList,
+  }: StudioController,
+) {
   // ── Clips ─────────────────────────────────────────────────────────────────
   const saveClip = async () => {
     if (!selection || !data.revision) return;
@@ -360,8 +420,14 @@ export function VideoStudio({
     }
   };
 
-  // ── Annotations ───────────────────────────────────────────────────────────
-  const selectedCue = data.cues.find((c) => c.id === selectedCueId) ?? null;
+  return { saveClip, deleteClip };
+}
+
+function lessonActions(
+  classId: string,
+  { data, selectedCue, reload, refreshList, setBusy, say }: StudioController,
+) {
+  const materialId = data.material.id;
   const addAnnotation = async (a: {
     kind: string;
     field: string | null;
@@ -504,40 +570,34 @@ export function VideoStudio({
     }
   };
 
-  // ── Derived ───────────────────────────────────────────────────────────────
-  const hitsHere = useMemo(
-    () =>
-      (search.result?.candidates ?? [])
-        .map((c, i) => ({ c, rank: i + 1 }))
-        .filter(({ c }) => c.materialId === materialId),
-    [search.result, materialId],
-  );
-  const activeCandidate =
-    search.result?.candidates.find((c) => candidateKey(c) === activeHit) ??
-    null;
-  const match: MatchExplanation | null =
-    activeCandidate &&
-    selectedCue &&
-    activeCandidate.materialId === materialId &&
-    selectedCue.startMs < activeCandidate.window.endMs &&
-    activeCandidate.window.startMs < selectedCue.endMs
-      ? {
-          rank: (search.result?.candidates.indexOf(activeCandidate) ?? 0) + 1,
-          matchedTerms: activeCandidate.matchedTerms,
-          ranks: activeCandidate.ranks,
-          rerankPosition: activeCandidate.rerankPosition,
-          support: activeCandidate.support,
-          viaTeacherNote: activeCandidate.viaTeacherNote,
-        }
-      : null;
-  const pins = data.decisions
-    .filter((d) => d.decision === "PINNED")
-    .map((d) => ({ startMs: d.startMs, endMs: d.endMs }));
+  return { addAnnotation, deleteAnnotation, publish, unpublish, importAction };
+}
+function StudioHeader({
+  backHref,
+  viewerRole,
+  className,
+  data,
+  classId,
+  topics,
+  videos,
+  switchVideo,
+  refreshList,
+  result,
+}: Pick<
+  StudioProps,
+  "backHref" | "viewerRole" | "className" | "classId" | "topics"
+> & {
+  data: StudioData;
+  videos: StudioVideo[];
+  switchVideo: (id: string) => Promise<void>;
+  refreshList: () => Promise<void>;
+  result: SearchResult | null;
+}) {
+  const materialId = data.material.id;
   const isDemo = data.source.dataOrigin === "PILOT_DEMO";
-  const studentClips = data.clips.filter((c) => c.status === "APPROVED");
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-4 sm:p-6">
+    <>
+      {" "}
       {/* Header */}
       <div className="flex flex-wrap items-start gap-3">
         <Link
@@ -575,7 +635,6 @@ export function VideoStudio({
           </span>
         )}
       </div>
-
       {/* Lesson switcher */}
       <nav
         aria-label="Lessons in this class"
@@ -612,10 +671,10 @@ export function VideoStudio({
                     ? "Analyzing…"
                     : "Draft"}{" "}
                 · {formatTimestamp(v.durationMs)}
-                {hitsCount(search.result, v.id) > 0 && (
+                {hitsCount(result, v.id) > 0 && (
                   <span className="ml-1 rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">
-                    {hitsCount(search.result, v.id)} match
-                    {hitsCount(search.result, v.id) === 1 ? "" : "es"}
+                    {hitsCount(result, v.id)} match
+                    {hitsCount(result, v.id) === 1 ? "" : "es"}
                   </span>
                 )}
               </span>
@@ -636,6 +695,343 @@ export function VideoStudio({
           }}
         />
       </nav>
+    </>
+  );
+}
+type LessonHits = { c: VideoCandidate; rank: number }[];
+function StudioTools({
+  studio,
+  hitsHere,
+  actions,
+  classId,
+}: {
+  studio: StudioController;
+  hitsHere: LessonHits;
+  actions: ReturnType<typeof lessonActions>;
+  classId: string;
+}) {
+  const {
+    toolsPanel,
+    selection,
+    setSelection,
+    setDraft,
+    player,
+    data,
+    tab,
+    setTab,
+    busy,
+    draft,
+    clipError,
+    activeHit,
+    search,
+    focusCandidate,
+    trimCandidate,
+    setStudentView,
+  } = studio;
+  const { publish, unpublish, importAction } = actions;
+  const { saveClip, deleteClip } = clipActions(classId, studio);
+  return (
+    <section
+      ref={toolsPanel}
+      className="scroll-mt-4 rounded-[var(--radius)] border bg-card"
+    >
+      <div role="tablist" aria-label="Lesson tools" className="flex border-b">
+        {(
+          [
+            ["matches", "Matches in this lesson"],
+            ["clip", selection ? "Clip ●" : "Clips"],
+            ["publish", "Publish"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            role="tab"
+            type="button"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={cn(
+              "flex-1 border-b-2 px-3 py-2.5 text-sm transition-colors",
+              tab === k
+                ? "border-foreground font-medium"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="p-4" role="tabpanel">
+        {tab === "matches" && (
+          <MatchesHere
+            hits={hitsHere}
+            active={activeHit}
+            hasSearch={!!search.result}
+            onPick={(c) => focusCandidate(c)}
+            onPlay={(c) => focusCandidate(c, true)}
+            onTrim={trimCandidate}
+            otherCount={
+              (search.result?.candidates.length ?? 0) - hitsHere.length
+            }
+          />
+        )}
+        {tab === "clip" && (
+          <ClipPanel
+            selection={selection}
+            durationMs={data.source.durationMs}
+            draft={draft}
+            clips={data.clips}
+            saving={busy === "clip"}
+            error={clipError}
+            onSelection={(r) => {
+              setSelection(r);
+              if (!r) setDraft(EMPTY_DRAFT);
+            }}
+            onDraft={setDraft}
+            onSave={saveClip}
+            onPreview={(r) => player.current?.playRange(r.startMs, r.endMs)}
+            onEdit={(c) => {
+              setSelection({ startMs: c.startMs, endMs: c.endMs });
+              setDraft({
+                clipId: c.id,
+                title: c.title,
+                explanation: c.explanation,
+                concept: c.concept ?? "",
+                approved: c.status === "APPROVED",
+                shared: c.classId === null,
+              });
+              player.current?.cueRange(c.startMs, c.endMs);
+            }}
+            onDelete={deleteClip}
+          />
+        )}
+        {tab === "publish" && (
+          <PublishPanel
+            data={data}
+            busy={busy}
+            onPublish={publish}
+            onUnpublish={unpublish}
+            onStudentView={() => setStudentView(true)}
+            onImport={importAction}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+function StudentPreview({
+  data,
+  className,
+  studentView,
+  setStudentView,
+}: {
+  data: StudioData;
+  className: string;
+  studentView: boolean;
+  setStudentView: (open: boolean) => void;
+}) {
+  const studentClips = data.clips.filter((c) => c.status === "APPROVED");
+  return (
+    <Dialog open={studentView} onOpenChange={setStudentView}>
+      <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
+        <DialogTitle>Student view · {className}</DialogTitle>
+        <DialogDescription>
+          {data.source.publishedRevisionId === data.revision?.id
+            ? "Exactly what an enrolled student sees for this lesson. Staff-only notes, synonyms and drafts are hidden."
+            : "Preview of this revision. Students will see these changes once you publish."}
+        </DialogDescription>
+        <StudentLessonView
+          title={data.material.title}
+          youtubeId={data.source.youtubeId}
+          attribution={data.source.attribution}
+          clips={studentClips}
+          moments={data.cues.map((c) => ({
+            startMs: c.startMs,
+            endMs: c.endMs,
+            transcript: c.transcript,
+          }))}
+          notes={data.annotations
+            .filter((a) => a.kind === "NOTE" && a.visibility === "STUDENT")
+            .map((a) => ({
+              body: a.body,
+              startMs: a.startMs,
+              endMs: a.endMs,
+            }))}
+          initialClipId={studentClips[0]?.id ?? null}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function matchForCue(
+  hits: LessonHits,
+  { selectedCue, candidateKey, activeHit }: StudioController,
+): MatchExplanation | null {
+  if (!selectedCue) return null;
+  const hit = hits.find(({ c }) => candidateKey(c) === activeHit);
+  if (
+    !hit ||
+    selectedCue.startMs >= hit.c.window.endMs ||
+    hit.c.window.startMs >= selectedCue.endMs
+  )
+    return null;
+  return { ...hit.c, rank: hit.rank };
+}
+
+function StudioTimeline({
+  studio,
+  hitsHere,
+}: {
+  studio: StudioController;
+  hitsHere: LessonHits;
+}) {
+  const {
+    data,
+    candidateKey,
+    selection,
+    selectedCueId,
+    activeHit,
+    playhead,
+    setSelectedCueId,
+    player,
+    setSelection,
+    setTab,
+    setPlayhead,
+    focusCandidate,
+    running,
+  } = studio;
+  const pins = data.decisions
+    .filter((d) => d.decision === "PINNED")
+    .map((d) => ({ startMs: d.startMs, endMs: d.endMs }));
+  return (
+    <section
+      className="rounded-[var(--radius)] border bg-card px-4 pb-4 pt-8"
+      aria-label="Lesson timeline"
+    >
+      {data.cues.length > 0 ? (
+        <LessonTimeline
+          durationMs={data.source.durationMs}
+          cues={data.cues}
+          annotations={data.annotations}
+          clips={data.clips}
+          hits={hitsHere.map(({ c, rank }) => ({
+            key: candidateKey(c),
+            rank,
+            startMs: c.playback.startMs,
+            endMs: c.playback.endMs,
+            pinned: c.pinned,
+          }))}
+          pins={pins}
+          selection={selection}
+          selectedCueId={selectedCueId}
+          activeHitKey={activeHit}
+          playheadMs={playhead}
+          onSelectCue={(id) => {
+            setSelectedCueId(id);
+            const cue = data.cues.find((c) => c.id === id);
+            if (cue) player.current?.cueRange(cue.startMs, cue.endMs);
+          }}
+          onSelectionChange={(r) => {
+            setSelection(r);
+            if (r) setTab("clip");
+          }}
+          onSeek={(ms) => {
+            setPlayhead(ms);
+            player.current?.seek(ms);
+          }}
+          onSelectHit={(key) => {
+            const hit = hitsHere.find(({ c }) => candidateKey(c) === key);
+            if (hit) focusCandidate(hit.c);
+          }}
+        />
+      ) : (
+        <div className="py-6 text-center text-sm text-muted-foreground">
+          {running
+            ? "The lesson is being analyzed. The timeline fills in when the processor reports back."
+            : "This lesson has no timed evidence yet: you can still mark clips by time in the Clips tab, or run an analysis."}
+          {!running && data.revision && (
+            <div className="mt-3">
+              <button
+                type="button"
+                className="rounded-[var(--radius)] border px-3 py-1.5 text-foreground hover:bg-accent"
+                onClick={() => {
+                  setSelection({
+                    startMs: 0,
+                    endMs: Math.min(30_000, data.source.durationMs),
+                  });
+                  setTab("clip");
+                }}
+              >
+                Mark a clip by time
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function VideoStudio(props: StudioProps) {
+  const { classId, className, viewerRole, topics, backHref } = props;
+  const studio = useStudioController(props);
+  const {
+    data,
+    videos,
+    materialId,
+    player,
+    setSelection,
+    setDraft,
+    setPlayhead,
+    cued,
+    search,
+    setSearch,
+    activeHit,
+    setActiveHit,
+    busy,
+    notice,
+    setNotice,
+    studentView,
+    setStudentView,
+    setTab,
+    searchSeq,
+    refreshList,
+    switchVideo,
+    runSearch,
+    focusCandidate,
+    trimCandidate,
+    decide,
+    selectedCue,
+  } = studio;
+  const actions = lessonActions(classId, studio);
+
+  // ── Derived ───────────────────────────────────────────────────────────────
+  const hitsHere = useMemo(
+    () =>
+      (search.result?.candidates ?? [])
+        .map((c, i) => ({ c, rank: i + 1 }))
+        .filter(({ c }) => c.materialId === materialId),
+    [search.result, materialId],
+  );
+  const match = matchForCue(hitsHere, studio);
+  const isDemo = data.source.dataOrigin === "PILOT_DEMO";
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-5 p-4 sm:p-6">
+      <StudioHeader
+        {...{
+          classId,
+          className,
+          viewerRole,
+          topics,
+          backHref,
+          data,
+          videos,
+          switchVideo,
+          refreshList,
+        }}
+        result={search.result}
+      />
 
       {/* Search */}
       <section className="rounded-[var(--radius)] border bg-card p-4">
@@ -703,165 +1099,15 @@ export function VideoStudio({
             </p>
           )}
         </div>
-        <section
-          ref={toolsPanel}
-          className="scroll-mt-4 rounded-[var(--radius)] border bg-card"
-        >
-          <div
-            role="tablist"
-            aria-label="Lesson tools"
-            className="flex border-b"
-          >
-            {(
-              [
-                ["matches", "Matches in this lesson"],
-                ["clip", selection ? "Clip ●" : "Clips"],
-                ["publish", "Publish"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                role="tab"
-                type="button"
-                aria-selected={tab === k}
-                onClick={() => setTab(k)}
-                className={cn(
-                  "flex-1 border-b-2 px-3 py-2.5 text-sm transition-colors",
-                  tab === k
-                    ? "border-foreground font-medium"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="p-4" role="tabpanel">
-            {tab === "matches" && (
-              <MatchesHere
-                hits={hitsHere}
-                active={activeHit}
-                hasSearch={!!search.result}
-                onPick={(c) => focusCandidate(c)}
-                onPlay={(c) => focusCandidate(c, true)}
-                onTrim={trimCandidate}
-                otherCount={
-                  (search.result?.candidates.length ?? 0) - hitsHere.length
-                }
-              />
-            )}
-            {tab === "clip" && (
-              <ClipPanel
-                selection={selection}
-                durationMs={data.source.durationMs}
-                draft={draft}
-                clips={data.clips}
-                saving={busy === "clip"}
-                error={clipError}
-                onSelection={(r) => {
-                  setSelection(r);
-                  if (!r) setDraft(EMPTY_DRAFT);
-                }}
-                onDraft={setDraft}
-                onSave={saveClip}
-                onPreview={(r) => player.current?.playRange(r.startMs, r.endMs)}
-                onEdit={(c) => {
-                  setSelection({ startMs: c.startMs, endMs: c.endMs });
-                  setDraft({
-                    clipId: c.id,
-                    title: c.title,
-                    explanation: c.explanation,
-                    concept: c.concept ?? "",
-                    approved: c.status === "APPROVED",
-                    shared: c.classId === null,
-                  });
-                  player.current?.cueRange(c.startMs, c.endMs);
-                }}
-                onDelete={deleteClip}
-              />
-            )}
-            {tab === "publish" && (
-              <PublishPanel
-                data={data}
-                busy={busy}
-                onPublish={publish}
-                onUnpublish={unpublish}
-                onStudentView={() => setStudentView(true)}
-                onImport={importAction}
-              />
-            )}
-          </div>
-        </section>
+        <StudioTools
+          studio={studio}
+          hitsHere={hitsHere}
+          actions={actions}
+          classId={classId}
+        />
       </div>
 
-      {/* Timeline */}
-      <section
-        className="rounded-[var(--radius)] border bg-card px-4 pb-4 pt-8"
-        aria-label="Lesson timeline"
-      >
-        {data.cues.length > 0 ? (
-          <LessonTimeline
-            durationMs={data.source.durationMs}
-            cues={data.cues}
-            annotations={data.annotations}
-            clips={data.clips}
-            hits={hitsHere.map(({ c, rank }) => ({
-              key: candidateKey(c),
-              rank,
-              startMs: c.playback.startMs,
-              endMs: c.playback.endMs,
-              pinned: c.pinned,
-            }))}
-            pins={pins}
-            selection={selection}
-            selectedCueId={selectedCueId}
-            activeHitKey={activeHit}
-            playheadMs={playhead}
-            onSelectCue={(id) => {
-              setSelectedCueId(id);
-              const cue = data.cues.find((c) => c.id === id);
-              if (cue) player.current?.cueRange(cue.startMs, cue.endMs);
-            }}
-            onSelectionChange={(r) => {
-              setSelection(r);
-              if (r) setTab("clip");
-            }}
-            onSeek={(ms) => {
-              setPlayhead(ms);
-              player.current?.seek(ms);
-            }}
-            onSelectHit={(key) => {
-              const c = search.result?.candidates.find(
-                (x) => candidateKey(x) === key,
-              );
-              if (c) focusCandidate(c);
-            }}
-          />
-        ) : (
-          <div className="py-6 text-center text-sm text-muted-foreground">
-            {running
-              ? "The lesson is being analyzed. The timeline fills in when the processor reports back."
-              : "This lesson has no timed evidence yet: you can still mark clips by time in the Clips tab, or run an analysis."}
-            {!running && data.revision && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  className="rounded-[var(--radius)] border px-3 py-1.5 text-foreground hover:bg-accent"
-                  onClick={() => {
-                    setSelection({
-                      startMs: 0,
-                      endMs: Math.min(30_000, data.source.durationMs),
-                    });
-                    setTab("clip");
-                  }}
-                >
-                  Mark a clip by time
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+      <StudioTimeline studio={studio} hitsHere={hitsHere} />
 
       {/* Inspector */}
       <section
@@ -887,40 +1133,12 @@ export function VideoStudio({
             setDraft({ ...EMPTY_DRAFT, concept: search.result?.context ?? "" });
             setTab("clip");
           }}
-          onAdd={addAnnotation}
-          onDelete={deleteAnnotation}
+          onAdd={actions.addAnnotation}
+          onDelete={actions.deleteAnnotation}
         />
       </section>
 
-      <Dialog open={studentView} onOpenChange={setStudentView}>
-        <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
-          <DialogTitle>Student view · {className}</DialogTitle>
-          <DialogDescription>
-            {data.source.publishedRevisionId
-              ? "Exactly what an enrolled student sees for this lesson. Staff-only notes, synonyms and drafts are hidden."
-              : "Not published yet: students can't see this lesson. This is how it will look once you publish."}
-          </DialogDescription>
-          <StudentLessonView
-            title={data.material.title}
-            youtubeId={data.source.youtubeId}
-            attribution={data.source.attribution}
-            clips={studentClips}
-            moments={data.cues.map((c) => ({
-              startMs: c.startMs,
-              endMs: c.endMs,
-              transcript: c.transcript,
-            }))}
-            notes={data.annotations
-              .filter((a) => a.kind === "NOTE" && a.visibility === "STUDENT")
-              .map((a) => ({
-                body: a.body,
-                startMs: a.startMs,
-                endMs: a.endMs,
-              }))}
-            initialClipId={studentClips[0]?.id ?? null}
-          />
-        </DialogContent>
-      </Dialog>
+      <StudentPreview {...{ data, className, studentView, setStudentView }} />
     </div>
   );
 }
