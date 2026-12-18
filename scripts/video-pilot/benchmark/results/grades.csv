@@ -1,0 +1,26 @@
+id,A,B,C,D,notes
+S1,1,1,1,1,Calcium and higher absorption identified.
+S2,1,1,1,1,Both recording media named.
+S3,1,1,1,1,Shoe-floor friction identified. Treat frictionless turntable as an idealization.
+S4,1,1,1,1,Reduced grip and continued straight motion identified. This interval spans two index boundaries.
+V1,1,0,1,1,B counted the hand itself and omitted the fractured forearm. The reference starts after the hand X-ray.
+V2,1,1,1,1,All identified white circles. A added a wrong turntable detail. The circles are on the floor.
+V3,1,1,1,1,Green rightward and purple leftward arrows identified.
+V4,0,1,1,1,A abstained on the roof object. Score the key and digit independently of whether the toy is called a train or car.
+M1,1,1,1,1,Up and positive.
+M2,1,1,1,1,Green and negative 2L.
+M3,1,1,1,1,0.8 kg and 6.56 N.
+M4,1,1,1,0,D endorsed the slide's mistake. B gave both requested values but called 200 N a mass in its explanation. That is a force.
+N1,1,1,1,1,Correct abstention.
+N2,1,1,1,1,Correct abstention.
+X1,0,0,0,0,Only RGB listed. The reference asks for a rainbow including other colors visible at 26–28 seconds. All four used an incomplete description.
+X2,1,1,1,1,X-rays with shorter wavelength.
+X3,0,0,0,0,The descriptions omit the flashlight. C offered it only as a hypothetical and abstained.
+X4,1,1,1,1,Angular frequency.
+X5,0,1,0,0,A named a different overlay. C and D abstained. B read CONSERVED.
+X6,1,1,1,0,D used an earlier flip. The final one starts at negative L.
+X7,1,1,1,1,All three velocity changes.
+X8,1,1,1,1,7150 times 2 is 14300 N. The slide labels it resultant force. The question uses thrust loosely.
+X9,1,1,1,1,3400 minus 400 and 2.5 metres per second squared.
+X10,1,1,1,1,Correct abstention.
+X11,1,1,1,1,Correct abstention.

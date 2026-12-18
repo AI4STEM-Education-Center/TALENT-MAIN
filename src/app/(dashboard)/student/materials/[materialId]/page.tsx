@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getStudentMaterial } from "@/lib/student-content";
 import { MaterialReader } from "./material-reader";
+import { isVideoFeatureEnabled } from "@/lib/video/access";
+import { loadStudentLesson } from "@/lib/video/student-lesson";
+import { StudentVideoLesson } from "./student-video-lesson";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +21,10 @@ export const dynamic = "force-dynamic";
  */
 export default async function StudentMaterialPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ materialId: string }>;
+  searchParams: Promise<{ clip?: string }>;
 }) {
   const session = await auth();
   if (!session?.user || session.user.role !== "STUDENT") redirect("/login");
@@ -31,7 +36,15 @@ export default async function StudentMaterialPage({
   if (!student) redirect("/login");
 
   const material = await getStudentMaterial(student.id, materialId);
-  if (!material) notFound();
+  if (!material) {
+    // Not a readable document: maybe a published YouTube lesson.
+    const lesson = isVideoFeatureEnabled()
+      ? await loadStudentLesson(student.id, materialId)
+      : null;
+    if (!lesson) notFound();
+    const { clip } = await searchParams;
+    return <StudentVideoLesson lesson={lesson} initialClipId={clip ?? null} />;
+  }
 
   const title = material.title?.trim() || material.originalName;
 

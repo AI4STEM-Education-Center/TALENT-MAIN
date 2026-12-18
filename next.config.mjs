@@ -28,11 +28,14 @@ const appEnv = process.env.APP_ENV?.toLowerCase() === "prod" ? "prod" : "dev";
 // `wss://*.amazonaws.com:8443`.
 const cspReportOnly = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  // YouTube IFrame Player API (loaded only after a click on a lesson player).
+  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   "connect-src 'self' wss://*.amazonaws.com:8443",
+  // Embedded lesson playback only; TALENT itself still refuses to be framed.
+  "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

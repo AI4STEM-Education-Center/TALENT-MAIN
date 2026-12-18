@@ -14,6 +14,7 @@ export const MESSAGE_EMAILS_QUEUE = "message-emails";
 export const CONSENT_EMAILS_QUEUE = "consent-emails";
 export const CONSENT_EXPORTS_QUEUE = "consent-exports";
 export const SYLLABUS_EXTRACTIONS_QUEUE = "syllabus-extractions";
+export const VIDEO_IMPORTS_QUEUE = "video-imports";
 
 export type ExamResultsJobPayload = { examResultId: string };
 export type QuizExtractionJobPayload = { extractionId: string };
@@ -271,4 +272,18 @@ export function enqueueSurveyCompensationEmails(deliveryIds: string[]): void {
   for (const deliveryId of deliveryIds) {
     queue.enqueue({ deliveryId } satisfies SurveyCompensationEmailJobPayload);
   }
+}
+
+export type VideoImportJobPayload = { importId: string };
+
+/**
+ * Dispatch a YouTube import. The VideoImport row is the durable state; this
+ * job only runs the cheap EC2-side validation (availability) and leaves the
+ * row QUEUED for the local processor to lease over HTTPS. Callers may swallow
+ * failures: the worker's reconciler and the processor's polling recover it.
+ */
+export function enqueueVideoImport(importId: string): void {
+  const db = honker.open(resolveQueueDbPath());
+  const payload: VideoImportJobPayload = { importId };
+  db.queue(VIDEO_IMPORTS_QUEUE).enqueue(payload);
 }

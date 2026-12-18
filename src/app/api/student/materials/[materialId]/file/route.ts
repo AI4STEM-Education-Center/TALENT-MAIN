@@ -36,6 +36,7 @@ export async function GET(
     where: {
       id: materialId,
       uploadStatus: "READY",
+      sourceType: "FILE",
       classLinks: {
         some: {
           class: {

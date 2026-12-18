@@ -123,7 +123,14 @@ export function buildPageStorageKey(
  * This decouples S3 cleanup from the classId embedded in the key.
  */
 export function materialPrefixFromStorageKey(storageKey: string): string {
-  return storageKey.slice(0, storageKey.lastIndexOf("/") + 1);
+  const prefix = storageKey.slice(0, storageKey.lastIndexOf("/") + 1);
+  // An empty prefix would list (and then delete) the whole bucket. YouTube
+  // materials have no storage key, and no caller may ever sweep from the root.
+  if (!prefix || prefix === "/")
+    throw new Error(
+      "Refusing to derive an S3 prefix from an empty storage key",
+    );
+  return prefix;
 }
 
 // ─── Quiz PDF extraction keys ─────────────────────────────────────────────────

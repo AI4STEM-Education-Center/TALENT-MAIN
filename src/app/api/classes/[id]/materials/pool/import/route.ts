@@ -49,6 +49,7 @@ export async function POST(
       id: { in: ids },
       teacherId: null,
       uploadStatus: "READY",
+      sourceType: "FILE",
       processingStatus: "SUCCESS",
     },
     select: { id: true },

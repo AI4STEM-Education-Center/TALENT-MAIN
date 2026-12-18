@@ -1,0 +1,13 @@
+set,method,questions,rank_first,rank_top3,context_rank_first,context_rank_top3,correct,controls_declined,controls
+all,A,21,11,15,14,20,17,4,4
+all,B,21,10,16,16,21,18,4,4
+all,C,21,12,17,17,21,18,4,4
+all,D,21,11,18,15,20,16,4,4
+original,A,12,7,10,9,12,11,2,2
+original,B,12,7,8,10,12,11,2,2
+original,C,12,7,9,11,12,12,2,2
+original,D,12,8,10,10,12,11,2,2
+extra,A,9,4,5,5,8,6,2,2
+extra,B,9,3,8,6,9,7,2,2
+extra,C,9,5,8,6,9,6,2,2
+extra,D,9,3,8,5,8,5,2,2

@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, FileText, Search } from "lucide-react";
+import { ChevronRight, FileText, PlayCircle, Search } from "lucide-react";
+import { formatTimestamp } from "@/lib/video/core";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -120,7 +121,11 @@ export function MaterialsBrowser({ materials }: MaterialsBrowserProps) {
                 className="flex items-center gap-4 p-5"
               >
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                  <FileText aria-hidden className="size-5 text-primary" />
+                  {material.video ? (
+                    <PlayCircle aria-hidden className="size-5 text-primary" />
+                  ) : (
+                    <FileText aria-hidden className="size-5 text-primary" />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1 space-y-1">
                   <span className="flex flex-wrap items-center gap-2">
@@ -135,13 +140,23 @@ export function MaterialsBrowser({ materials }: MaterialsBrowserProps) {
                     <span>
                       {material.classes.map((cls) => cls.name).join(", ")}
                     </span>
-                    <span>
-                      {material.totalPages} page
-                      {material.totalPages !== 1 ? "s" : ""}
-                    </span>
-                    <span>
-                      {(material.sizeBytes / BYTES_PER_MB).toFixed(2)} MB
-                    </span>
+                    {material.video ? (
+                      <span>
+                        Video · {formatTimestamp(material.video.durationMs)}
+                        {material.video.clipCount > 0 &&
+                          ` · clips from your teacher`}
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          {material.totalPages} page
+                          {material.totalPages !== 1 ? "s" : ""}
+                        </span>
+                        <span>
+                          {(material.sizeBytes / BYTES_PER_MB).toFixed(2)} MB
+                        </span>
+                      </>
+                    )}
                     <span>
                       Shared{" "}
                       <LocalTime value={material.createdAt} format="date" />

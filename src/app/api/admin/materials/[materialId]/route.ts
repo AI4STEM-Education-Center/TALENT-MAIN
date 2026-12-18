@@ -1,3 +1,4 @@
+import { deleteVideoMaterial } from "@/lib/video/lifecycle";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi, requireAdminDataReader } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
@@ -144,6 +145,12 @@ export async function DELETE(
 
   if (!material) {
     return NextResponse.json({ error: "Material not found" }, { status: 404 });
+  }
+
+  // A YouTube lesson has no S3 objects; revoke and purge derived search data.
+  if (material.sourceType === "YOUTUBE") {
+    await deleteVideoMaterial(materialId);
+    return new Response(null, { status: 204 });
   }
 
   let bucket: string;

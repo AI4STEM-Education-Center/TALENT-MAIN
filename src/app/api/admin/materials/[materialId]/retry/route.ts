@@ -18,7 +18,7 @@ export async function POST(
     where: { id: materialId },
   });
 
-  if (!material) {
+  if (!material || material.sourceType !== "FILE") {
     return NextResponse.json({ error: "Material not found" }, { status: 404 });
   }
 

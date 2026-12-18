@@ -551,7 +551,8 @@ async function generateRecommendations(examResult: ExamResultRow): Promise<{
 
   if (s3Available) {
     const links = await prisma.materialClass.findMany({
-      where: { classId: examResult.classId },
+      // Page-based document recommendations only; videos have no pages/S3.
+      where: { classId: examResult.classId, material: { sourceType: "FILE" } },
       select: {
         material: {
           select: {

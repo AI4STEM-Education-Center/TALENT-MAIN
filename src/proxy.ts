@@ -31,6 +31,12 @@ function wantsDocument(req: { headers: { get(name: string): string | null } }) {
     (req.headers.get("accept") ?? "").includes("text/html")
   );
 }
+const VIDEO_PROCESSOR_PATHS = new Set([
+  "/api/internal/video/jobs/claim",
+  "/api/internal/video/jobs/heartbeat",
+  "/api/internal/video/jobs/batch",
+  "/api/internal/video/jobs/finish",
+]);
 
 export default auth(async (req) => {
   // --- Host validation: reject requests from unknown domains ---
@@ -99,6 +105,11 @@ export default auth(async (req) => {
   // Machine-to-machine pressure-result ingestion authenticates with its own
   // bearer token inside the route. GET history remains under /api/admin/*.
   const isPressureResultIngest = pathname === "/api/pressure-results";
+  // The local video processor leases import jobs over these EXACT machine
+  // paths. Each handler verifies an HMAC signature, lease token and
+  // environment itself (src/lib/video/signing.ts); browser sessions are
+  // neither needed nor accepted there.
+  const isVideoProcessorRoute = VIDEO_PROCESSOR_PATHS.has(pathname);
   // Invitation API must be public: unauthenticated students need to validate
   // tokens and POST to enroll (signup flow) before they have a session.
   const isApiInvitation = pathname.startsWith("/api/invitations/");
@@ -114,7 +125,8 @@ export default auth(async (req) => {
     isSurveyLink ||
     isApiAuth ||
     isApiInvitation ||
-    isPressureResultIngest
+    isPressureResultIngest ||
+    isVideoProcessorRoute
   ) {
     return NextResponse.next();
   }

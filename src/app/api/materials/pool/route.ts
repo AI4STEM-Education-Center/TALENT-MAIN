@@ -11,6 +11,7 @@ export async function GET() {
     where: {
       teacherId: null,
       uploadStatus: "READY",
+      sourceType: "FILE",
       processingStatus: "SUCCESS",
     },
     include: { topic: true, _count: { select: { pages: true } } },

@@ -102,6 +102,10 @@ import {
   failExhaustedSurveyCompensationEmails,
   findStrandedSurveyCompensationEmails,
 } from "./lib/survey-compensation-email";
+import { VIDEO_IMPORTS_QUEUE, type VideoImportJobPayload } from "./lib/queue";
+import { dispatchVideoImport } from "./lib/video/dispatch";
+import { reconcileImports } from "./lib/video/imports";
+import { isVideoFeatureEnabled } from "./lib/video/access";
 import { errorMessage } from "./lib/errors";
 
 // Honker opens its own SQLite file (a sibling of the Prisma DB); see
@@ -1119,6 +1123,53 @@ async function runCoachSessionSweeperLoop() {
   }
 }
 
+// ─── YouTube imports ──────────────────────────────────────────────────────────
+// The worker only dispatches: a cheap availability check, then the row stays
+// QUEUED for the local processor to lease over HTTPS. It never waits on the
+// remote import, so other consumers are never blocked by a long video.
+async function consumeVideoImports() {
+  if (!isVideoFeatureEnabled()) return;
+  console.log(
+    `[Worker] Starting Honker queue consumer for '${VIDEO_IMPORTS_QUEUE}'...`,
+  );
+  for await (const job of db
+    .queue(VIDEO_IMPORTS_QUEUE)
+    .claim("video-imports")) {
+    const { importId } = job.payload as VideoImportJobPayload;
+    try {
+      const outcome = await dispatchVideoImport(importId);
+      console.log(`[Worker] Video import ${importId}: ${outcome}`);
+    } catch (err: unknown) {
+      await logSystemEvent({
+        category: "WORKER",
+        type: "JOB_FAILED",
+        severity: "ERROR",
+        message: `Video import dispatch failed: ${errorMessage(err)}`,
+        metadata: { queue: VIDEO_IMPORTS_QUEUE, jobId: job.id, importId },
+      });
+    } finally {
+      job.ack();
+    }
+  }
+}
+
+async function reconcileVideoImports() {
+  if (!isVideoFeatureEnabled()) return;
+  for (;;) {
+    try {
+      const changed = await reconcileImports();
+      if (changed > 0)
+        console.warn(`[Worker] Reconciled ${changed} stranded video import(s)`);
+    } catch (error) {
+      console.error(
+        "[Worker] Video import reconcile failed",
+        errorMessage(error),
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+  }
+}
+
 async function startWorker() {
   try {
     // This node's own CPU/RAM/storage feed for the admin System Resources tab.
@@ -1142,6 +1193,8 @@ async function startWorker() {
       consumeSimulations(),
       consumeSyllabusExtractions(),
       sweepSyllabusExtractions(),
+      consumeVideoImports(),
+      reconcileVideoImports(),
       consumeSurveyExtractions(),
       consumeResearchEmails(),
       consumeSurveyCompensationEmails(),

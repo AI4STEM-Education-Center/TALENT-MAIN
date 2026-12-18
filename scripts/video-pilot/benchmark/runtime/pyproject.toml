@@ -1,0 +1,26 @@
+[project]
+name = "talent-wemm-benchmark"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "accelerate>=1.16.0",
+    "av==13.1.0",
+    "qwen-vl-utils==0.0.14",
+    "soundfile==0.13.1",
+    "torch==2.10.0",
+    "torchaudio==2.10.0",
+    "torchcodec==0.10.0",
+    "torchvision==0.25.0",
+    "transformers==5.11.0",
+]
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch" }
+torchaudio = { index = "pytorch" }
+torchvision = { index = "pytorch" }
+torchcodec = { index = "pytorch" }

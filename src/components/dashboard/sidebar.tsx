@@ -11,6 +11,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AssistantLauncher } from "@/components/assistant/AssistantLauncher";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
+  Clapperboard,
   BookOpen,
   Users,
   LayoutDashboard,
@@ -217,6 +218,16 @@ const adminNavGroups: NavGroup[] = [
         label: "Materials Processing",
         icon: <FileUp className="size-4" />,
       },
+  // YouTube lessons; only listed when the build enables the video feature.
+  ...(process.env.NEXT_PUBLIC_VIDEO_FEATURE_ENABLED === "true"
+    ? [
+        {
+          href: "/admin/videos",
+          label: "Lesson Videos",
+          icon: <Clapperboard className="size-4" />,
+        },
+      ]
+    : []),
       {
         href: "/admin/concepts",
         label: "Concepts",

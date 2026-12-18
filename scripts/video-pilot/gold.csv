@@ -1,0 +1,15 @@
+id,kind,video,start,end,question,answer
+S1,speech,hTz_rGP4v9Y,41,50,Why can bones cast a shadow when X-rays pass through soft tissue?,Calcium makes bone denser so it stops more X-rays.
+S2,speech,hTz_rGP4v9Y,60,66,Which two recording media can register the shadows produced by X-rays?,Film or a digital sensor.
+S3,speech,iaauRiRX4do,39,45,What stops the wheel demonstrator from spinning when standing on the ground?,Friction between his shoes and the ground.
+S4,speech,0efXaBr_JcU,99,112,Why does a player skid instead of changing direction on a muddy football field?,The boot cannot get enough grip to exert the force needed to turn so the player keeps moving in the original direction.
+V1,visual,hTz_rGP4v9Y,65,74,Which two X-ray views follow the hand image in the closing sequence?,Side view of the skull or head followed by a fractured forearm.
+V2,visual,iaauRiRX4do,41,44,What white shapes highlight the presenter's shoes while he stands on the floor?,Two circles or rings with one around each shoe.
+V3,visual,0efXaBr_JcU,216,220,On the race car diagram what color and direction is each of the two force arrows?,Green or turquoise points right and purple points left.
+V4,visual,0efXaBr_JcU,236,242,What number is painted on the red wind-up toy and what sits on its roof?,8 and a gold or yellow winding key.
+M1,mixed,iaauRiRX4do,70,79,In the counterclockwise wheel trick which way does the thumb point and what sign does that represent?,Up and positive.
+M2,mixed,iaauRiRX4do,115,128,In the final wheel flip what color highlights the wheel and how much angular momentum must the presenter carry to conserve the total?,Green wheel and minus 2L for the presenter.
+M3,mixed,0efXaBr_JcU,236,248,For the toy car what mass in kilograms goes into the force calculation and what force appears on screen?,0.8 kg and 6.56 N.
+M4,mixed,0efXaBr_JcU,253,262,What mass is printed in the worked example with a resultant force of 200 newtons and what mass does the arithmetic actually give?,The slide prints 25 kg but 200 divided by 0.8 gives 250 kg.
+N1,negative,,,,What wavelength did the laser have in the double slit experiment?,INSUFFICIENT
+N2,negative,,,,What orbital period is given for the moon of Jupiter?,INSUFFICIENT
