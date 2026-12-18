@@ -9,7 +9,8 @@
  * links to what is listed.
  *
  * This is navigation only — every API route enforces its own role check
- * (src/lib/admin-access.ts). Only research-email mutations allow researchers.
+ * (src/lib/admin-access.ts). Only research-email and research-annotation
+ * mutations allow researchers.
  *
  * Pure and client-safe so the proxy (edge) and the sidebar can share it.
  */
@@ -66,3 +67,28 @@ export function isResearcherAdminPath(pathname: string): boolean {
 /** Shown at the top of every admin page a researcher opens. */
 export const RESEARCHER_VIEW_ONLY_NOTICE =
   "Research scientist access — view only";
+
+/** Shown on admin pages where research scientists can edit research tags and descriptions. */
+export const RESEARCHER_ANNOTATION_NOTICE =
+  "Research scientist access — view only, except research tags and descriptions";
+
+const RESEARCHER_ANNOTATION_PREFIXES = [
+  "/admin/usage",
+  "/admin/students",
+] as const;
+
+export function isResearcherAnnotationPath(pathname: string): boolean {
+  const path =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  return RESEARCHER_ANNOTATION_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  );
+}
+
+export function researcherNotice(pathname: string): string {
+  return isResearcherAnnotationPath(pathname)
+    ? RESEARCHER_ANNOTATION_NOTICE
+    : RESEARCHER_VIEW_ONLY_NOTICE;
+}

@@ -3,11 +3,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { UsageFilters } from "./usage-filters";
 import {
+  buildAdminUsageHref,
   getAdminUsage,
   PAGE_SIZE,
   USAGE_KINDS,
   type AdminSearchParams,
 } from "@/lib/admin-usage";
+import { requireAdminDataPage } from "@/lib/admin-access";
+import { canViewAdminData, isAdmin } from "@/lib/roles";
+import { MAX_SELECTED_TAGS } from "@/lib/research-annotations";
+import { AnnotationCell } from "@/components/admin/annotations/AnnotationCell";
 import { LocalTime } from "@/components/ui/local-time";
 
 export default async function AdminUsagePage({
@@ -15,15 +20,50 @@ export default async function AdminUsagePage({
 }: {
   searchParams: Promise<AdminSearchParams>;
 }) {
+  const session = await requireAdminDataPage();
+  const canEdit = canViewAdminData(session.user.role);
+  const canManageTags = isAdmin(session.user.role);
+
   const usage = await getAdminUsage(await searchParams);
+
   const href = (page: number, studentId = usage.studentId) =>
-    `/admin/usage?${new URLSearchParams({
+    buildAdminUsageHref({
       kind: usage.kind,
       q: usage.q,
       classId: usage.classId,
       studentId,
-      page: String(page),
-    })}`;
+      tagIds: usage.tagIds,
+      tagMatch: usage.tagMatch,
+      hasDescription: usage.hasDescription,
+      page,
+    });
+
+  const addTagHref = (tagId: string): string | undefined => {
+    const alreadySelected = usage.tagIds.includes(tagId);
+    if (!alreadySelected && usage.tagIds.length >= MAX_SELECTED_TAGS) {
+      return undefined;
+    }
+    const nextTagIds = alreadySelected
+      ? usage.tagIds
+      : [...usage.tagIds, tagId];
+    return buildAdminUsageHref({
+      kind: usage.kind,
+      q: usage.q,
+      classId: usage.classId,
+      studentId: usage.studentId,
+      tagIds: nextTagIds,
+      tagMatch: usage.tagMatch,
+      hasDescription: usage.hasDescription,
+      page: 1,
+    });
+  };
+
+  const availableTags = usage.tags.map(({ id, name, color }) => ({
+    id,
+    name,
+    color,
+  }));
+
   return (
     <div className="p-4 md:p-6 space-y-6">
       <div>
@@ -65,6 +105,12 @@ export default async function AdminUsagePage({
         q={usage.q}
         classId={usage.classId}
         studentId={usage.studentId}
+        tagIds={usage.tagIds}
+        tagMatch={usage.tagMatch}
+        hasDescription={usage.hasDescription}
+        tags={usage.tags}
+        canEdit={canEdit}
+        canManageTags={canManageTags}
       />
       {(usage.classId || usage.studentId) && (
         <p className="text-sm text-muted-foreground">
@@ -109,73 +155,97 @@ export default async function AdminUsagePage({
                         : "Started"}
                   </th>
                   <th className="p-2">Details</th>
+                  <th className="p-2 min-w-44 max-w-64">
+                    Tags &amp; description
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {usage.records.map((row) => (
-                  <tr key={row.id} className="border-b last:border-0 align-top">
-                    <td className="p-2">
-                      <Link
-                        href={href(1, row.studentId)}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {row.studentName}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        {row.studentEmail}
-                      </p>
-                      <Link
-                        href={`/admin/students/${row.studentId}`}
-                        className="text-xs text-primary hover:underline"
-                      >
-                        Timeline →
-                      </Link>
-                    </td>
-                    <td className="p-2">
-                      {row.classHref ? (
+                {usage.records.map((row) => {
+                  const tagLinks: Record<string, string> = {};
+                  for (const tag of row.annotation.tags) {
+                    const link = addTagHref(tag.id);
+                    if (link) tagLinks[tag.id] = link;
+                  }
+                  return (
+                    <tr
+                      key={row.id}
+                      className="border-b last:border-0 align-top"
+                    >
+                      <td className="p-2">
                         <Link
-                          href={row.classHref}
-                          className="text-primary hover:underline"
+                          href={href(1, row.studentId)}
+                          className="font-medium text-primary hover:underline"
                         >
-                          {row.className}
+                          {row.studentName}
                         </Link>
-                      ) : (
-                        row.className
-                      )}
-                      {row.classNote && (
                         <p className="text-xs text-muted-foreground">
-                          {row.classNote}
+                          {row.studentEmail}
                         </p>
-                      )}
-                    </td>
-                    <td className="p-2">
-                      {row.href ? (
                         <Link
-                          href={row.href}
-                          className="text-primary hover:underline"
+                          href={`/admin/students/${row.studentId}`}
+                          className="text-xs text-primary hover:underline"
                         >
-                          {row.title}
+                          Timeline →
                         </Link>
-                      ) : (
-                        row.title
-                      )}
-                      {usage.kind !== "results" && (
-                        <p className="text-xs text-muted-foreground">
-                          {row.subtitle ?? row.quizName}
-                        </p>
-                      )}
-                    </td>
-                    <td className="p-2 whitespace-nowrap">
-                      <LocalTime value={row.startedAt} />
-                      {usage.kind !== "results" && row.completedAt && (
-                        <p className="text-xs text-muted-foreground">
-                          Ended <LocalTime value={row.completedAt} />
-                        </p>
-                      )}
-                    </td>
-                    <td className="p-2">{row.detail}</td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="p-2">
+                        {row.classHref ? (
+                          <Link
+                            href={row.classHref}
+                            className="text-primary hover:underline"
+                          >
+                            {row.className}
+                          </Link>
+                        ) : (
+                          row.className
+                        )}
+                        {row.classNote && (
+                          <p className="text-xs text-muted-foreground">
+                            {row.classNote}
+                          </p>
+                        )}
+                      </td>
+                      <td className="p-2">
+                        {row.href ? (
+                          <Link
+                            href={row.href}
+                            className="text-primary hover:underline"
+                          >
+                            {row.title}
+                          </Link>
+                        ) : (
+                          row.title
+                        )}
+                        {usage.kind !== "results" && (
+                          <p className="text-xs text-muted-foreground">
+                            {row.subtitle ?? row.quizName}
+                          </p>
+                        )}
+                      </td>
+                      <td className="p-2 whitespace-nowrap">
+                        <LocalTime value={row.startedAt} />
+                        {usage.kind !== "results" && row.completedAt && (
+                          <p className="text-xs text-muted-foreground">
+                            Ended <LocalTime value={row.completedAt} />
+                          </p>
+                        )}
+                      </td>
+                      <td className="p-2">{row.detail}</td>
+                      <td className="p-2 min-w-44 max-w-64">
+                        <AnnotationCell
+                          targetType={row.annotationTargetType}
+                          targetId={row.annotationTargetId}
+                          targetLabel={`${row.studentName} — ${row.title}`}
+                          annotation={row.annotation}
+                          tagLinks={tagLinks}
+                          availableTags={availableTags}
+                          canEdit={canEdit}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

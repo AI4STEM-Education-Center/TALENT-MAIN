@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireAdminDataPage } from "@/lib/admin-access";
+import { canViewAdminData } from "@/lib/roles";
+import { listResearchTagsWithCounts } from "@/lib/research-annotations-server";
 import {
   MAX_ID_LENGTH,
   parseStudentTimelineParams,
@@ -16,7 +18,8 @@ export default async function AdminStudentTimelinePage({
 }: {
   params: Promise<{ studentId: string }>;
 }) {
-  await requireAdminDataPage();
+  const session = await requireAdminDataPage();
+  const canEdit = canViewAdminData(session.user.role);
   const { studentId } = await params;
   if (!studentId || studentId.length > MAX_ID_LENGTH) notFound();
 
@@ -26,11 +29,14 @@ export default async function AdminStudentTimelinePage({
   const defaultParams = parseStudentTimelineParams({}, { strict: false });
   if (!defaultParams.ok) throw new Error(defaultParams.error);
 
-  const initialPage = await getAdminStudentTimelinePage(
-    studentId,
-    defaultParams.value,
-    profileData.identity,
-  );
+  const [initialPage, availableTags] = await Promise.all([
+    getAdminStudentTimelinePage(
+      studentId,
+      defaultParams.value,
+      profileData.identity,
+    ),
+    listResearchTagsWithCounts("STUDENT"),
+  ]);
   if (!initialPage) notFound();
 
   return (
@@ -38,6 +44,12 @@ export default async function AdminStudentTimelinePage({
       <StudentTimelineHeader
         profile={profileData.profile}
         ktProfile={profileData.ktProfile}
+        availableTags={availableTags.map(({ id, name, color }) => ({
+          id,
+          name,
+          color,
+        }))}
+        canEdit={canEdit}
       />
       <StudentTimelineClient studentId={studentId} initialPage={initialPage} />
     </div>

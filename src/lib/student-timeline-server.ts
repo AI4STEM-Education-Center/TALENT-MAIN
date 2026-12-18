@@ -12,6 +12,16 @@ import { resourceSurfaceLabel } from "@/lib/resource-telemetry";
 import { parseAreas } from "@/lib/session-recording-server";
 import { formatOffset } from "@/lib/session-recording";
 import {
+  emptyAnnotationSummary,
+  normalizeTagKey,
+  type ResearchTagFilterOption,
+} from "@/lib/research-annotations";
+import {
+  listResearchTagsWithCounts,
+  loadAnnotationsForTargets,
+  loadSingleAnnotation,
+} from "@/lib/research-annotations-server";
+import {
   emptyCategoryCounts,
   emptyFeatureCounts,
   encodeTimelineCursor,
@@ -443,12 +453,28 @@ export async function getAdminStudentDirectory(
 
   if (params.q) {
     const pattern = likePattern(params.q);
+    const normalizedDescPattern = likePattern(
+      params.q.normalize("NFC").toLowerCase(),
+    );
+    const normalizedTagPattern = likePattern(normalizeTagKey(params.q));
     conditions.push(Prisma.sql`(
       u.firstName LIKE ${pattern} ESCAPE '\\'
       OR u.lastName LIKE ${pattern} ESCAPE '\\'
       OR (u.firstName || ' ' || u.lastName) LIKE ${pattern} ESCAPE '\\'
       OR u.email LIKE ${pattern} ESCAPE '\\'
       OR u.username LIKE ${pattern} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1
+        FROM "ResearchAnnotation" ra
+        LEFT JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        LEFT JOIN "ResearchTag" rt ON rt.id = rat.tagId
+        WHERE ra.targetType = 'STUDENT'
+          AND ra.targetId = s.id
+          AND (
+            ra.descriptionNormalized LIKE ${normalizedDescPattern} ESCAPE '\\'
+            OR rt.normalizedName LIKE ${normalizedTagPattern} ESCAPE '\\'
+          )
+      )
     )`);
   }
 
@@ -460,6 +486,39 @@ export async function getAdminStudentDirectory(
     const featureClauses = params.features.map(featureExistsSql);
     const joiner = params.featureMatch === "all" ? " AND " : " OR ";
     conditions.push(Prisma.sql`(${Prisma.join(featureClauses, joiner)})`);
+  }
+
+  if (params.tagIds.length > 0) {
+    const tagIdSql = Prisma.join(params.tagIds.map((id) => Prisma.sql`${id}`));
+    if (params.tagMatch === "all" && params.tagIds.length > 1) {
+      conditions.push(Prisma.sql`(
+        SELECT COUNT(DISTINCT rat.tagId)
+        FROM "ResearchAnnotation" ra
+        INNER JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        WHERE ra.targetType = 'STUDENT'
+          AND ra.targetId = s.id
+          AND rat.tagId IN (${tagIdSql})
+      ) = ${params.tagIds.length}`);
+    } else {
+      conditions.push(Prisma.sql`EXISTS (
+        SELECT 1
+        FROM "ResearchAnnotation" ra
+        INNER JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        WHERE ra.targetType = 'STUDENT'
+          AND ra.targetId = s.id
+          AND rat.tagId IN (${tagIdSql})
+      )`);
+    }
+  }
+
+  if (params.hasDescription) {
+    conditions.push(Prisma.sql`EXISTS (
+      SELECT 1
+      FROM "ResearchAnnotation" ra
+      WHERE ra.targetType = 'STUDENT'
+        AND ra.targetId = s.id
+        AND ra.description <> ''
+    )`);
   }
 
   if (params.consent !== "all") {
@@ -566,6 +625,7 @@ export async function getAdminStudentDirectory(
     filters: {
       classes: filterMeta.classes,
       quizzes: filterMeta.quizzes,
+      tags: filterMeta.tags,
     },
   };
 }
@@ -716,9 +776,10 @@ export async function findStudentByIdentifier(
 async function loadDirectoryFilterOptions(): Promise<{
   classes: StudentDirectoryClassOption[];
   quizzes: StudentDirectoryQuizOption[];
+  tags: ResearchTagFilterOption[];
   quizMap: Map<string, { name: string; deleted: boolean }>;
 }> {
-  const [classes, liveQuizzes, participationRows] = await Promise.all([
+  const [classes, liveQuizzes, participationRows, tags] = await Promise.all([
     prisma.class.findMany({
       orderBy: [{ name: "asc" }],
       select: {
@@ -765,6 +826,7 @@ async function loadDirectoryFilterOptions(): Promise<{
       )
       GROUP BY qid
     `),
+    listResearchTagsWithCounts("STUDENT"),
   ]);
 
   const participantsByQuiz = new Map<
@@ -834,6 +896,7 @@ async function loadDirectoryFilterOptions(): Promise<{
       researchExcluded: c.researchExcluded,
     })),
     quizzes,
+    tags,
     quizMap,
   };
 }
@@ -868,6 +931,7 @@ async function enrichDirectoryPage(
     convCounts,
     feedbackCounts,
     surveyCounts,
+    annotationsByStudent,
   ] = await Promise.all([
     prisma.classEnrollment.findMany({
       where: { studentId: { in: studentIds } },
@@ -988,6 +1052,7 @@ async function enrichDirectoryPage(
       )
       GROUP BY userId
     `),
+    loadAnnotationsForTargets("STUDENT", studentIds),
   ]);
 
   const enrollmentsByStudent = new Map<
@@ -1139,6 +1204,8 @@ async function enrichDirectoryPage(
         row.lastActiveMs !== null && Number(row.lastActiveMs) > 0
           ? new Date(Number(row.lastActiveMs)).toISOString()
           : null,
+      annotation:
+        annotationsByStudent.get(row.studentId) ?? emptyAnnotationSummary(),
     };
   });
 }
@@ -1294,6 +1361,7 @@ export async function getAdminStudentProfile(studentId: string): Promise<{
     enrollmentCount,
     messageCount,
     guardrailCount,
+    annotation,
   ] = await Promise.all([
     getStudentKnowledgeProfile(studentId),
     !identity.isDeletedAccount && userId && identity.email
@@ -1439,6 +1507,7 @@ export async function getAdminStudentProfile(studentId: string): Promise<{
     userId
       ? prisma.guardrailEvent.count({ where: { userId } })
       : Promise.resolve(0),
+    loadSingleAnnotation("STUDENT", studentId),
   ]);
 
   const activeConsent = activeForm
@@ -1550,6 +1619,7 @@ export async function getAdminStudentProfile(studentId: string): Promise<{
         feedbackCount,
         surveyCount,
       },
+      annotation,
     },
   };
 }

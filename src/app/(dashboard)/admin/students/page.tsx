@@ -1,4 +1,5 @@
 import { requireAdminDataPage } from "@/lib/admin-access";
+import { canViewAdminData, isAdmin } from "@/lib/roles";
 import {
   describeStudentDirectoryFilters,
   parseStudentDirectoryParams,
@@ -12,7 +13,9 @@ export default async function AdminStudentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireAdminDataPage();
+  const session = await requireAdminDataPage();
+  const canEdit = canViewAdminData(session.user.role);
+  const canManageTags = isAdmin(session.user.role);
   const parsed = parseStudentDirectoryParams(await searchParams, {
     strict: false,
   });
@@ -24,9 +27,11 @@ export default async function AdminStudentsPage({
   const data = await getAdminStudentDirectory(params);
   const classNames = new Map(data.filters.classes.map((c) => [c.id, c.name]));
   const quizNames = new Map(data.filters.quizzes.map((q) => [q.id, q.name]));
+  const tagNames = new Map(data.filters.tags.map((t) => [t.id, t.name]));
   const summary = describeStudentDirectoryFilters(data.params, data.total, {
     classNames,
     quizNames,
+    tagNames,
   });
 
   return (
@@ -44,6 +49,9 @@ export default async function AdminStudentsPage({
         params={data.params}
         classes={data.filters.classes}
         quizzes={data.filters.quizzes}
+        tags={data.filters.tags}
+        canEdit={canEdit}
+        canManageTags={canManageTags}
       />
 
       <p className="text-sm font-medium text-foreground">{summary}</p>
@@ -54,6 +62,8 @@ export default async function AdminStudentsPage({
         page={data.page}
         pageSize={data.pageSize}
         params={data.params}
+        availableTags={data.filters.tags}
+        canEdit={canEdit}
       />
     </div>
   );

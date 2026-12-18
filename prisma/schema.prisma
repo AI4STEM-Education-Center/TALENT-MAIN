@@ -2716,3 +2716,56 @@ model WrongAnswerCoachMessage {
 
   @@unique([sessionId, seq])
 }
+
+// ─── Research Annotations (Tags & Descriptions for Students and Usage Records) ──
+// Shared tag vocabulary and relation-free annotations on students and usage
+// records. targetType is one of:
+//   "STUDENT"             -> Student.id (survives account deletion for archives)
+//   "USAGE_QUIZ_ATTEMPT"  -> QuizAttempt.id / ExamResult.quizAttemptId (persists across completion)
+//   "USAGE_PRACTICE"      -> QuizPracticeAttempt.id
+//   "USAGE_SIMULATION"    -> SimulationSession.id
+//   "USAGE_MATERIAL"      -> LearningResourceSession.id
+model ResearchTag {
+  id             String   @id @default(cuid())
+  name           String
+  normalizedName String   @unique
+  color          String   @default("slate")
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  assignments ResearchAnnotationTag[]
+
+  @@index([name])
+}
+
+model ResearchAnnotation {
+  id                    String   @id @default(cuid())
+  targetType            String
+  targetId              String
+  description           String   @default("")
+  descriptionNormalized String   @default("")
+  version               Int      @default(1)
+  createdById           String?
+  updatedById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  tags ResearchAnnotationTag[]
+
+  @@unique([targetType, targetId])
+  @@index([targetType])
+}
+
+model ResearchAnnotationTag {
+  annotationId String
+  tagId        String
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  annotation ResearchAnnotation @relation(fields: [annotationId], references: [id], onDelete: Cascade)
+  tag        ResearchTag        @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([annotationId, tagId])
+  @@index([tagId])
+}

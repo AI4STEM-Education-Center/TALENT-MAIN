@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireStatsUser } from "@/lib/stats-access";
 import { formatDurationMs } from "@/lib/simulation-stats";
@@ -6,26 +7,72 @@ import {
   simulationViewportLabel,
 } from "@/lib/simulation-telemetry";
 import { resourceSurfaceLabel } from "@/lib/resource-telemetry";
+import {
+  USAGE_KINDS,
+  buildAdminUsageHref,
+  buildAdminUsageSearchParams,
+  type UsageKind,
+} from "@/lib/admin-usage-params";
+import {
+  emptyAnnotationSummary,
+  MAX_SELECTED_TAGS,
+  normalizeTagKey,
+  parseTagIdList,
+  sanitizeSearchQuery,
+  usageKindToTargetType,
+  type ResearchAnnotationSummary,
+  type ResearchAnnotationTargetType,
+  type ResearchTagFilterOption,
+  type TagFilterMatchMode,
+} from "@/lib/research-annotations";
+import {
+  listResearchTagsWithCounts,
+  loadAnnotationsForTargets,
+} from "@/lib/research-annotations-server";
 
-export const USAGE_KINDS = {
-  results: "Completed quizzes",
-  attempts: "In-progress quizzes",
-  practice: "Practice attempts",
-  simulations: "Simulation sessions",
-  materials: "Learning material views",
-} as const;
-export type UsageKind = keyof typeof USAGE_KINDS;
+export {
+  USAGE_KINDS,
+  buildAdminUsageHref,
+  buildAdminUsageSearchParams,
+  type UsageKind,
+};
+
 export type AdminSearchParams = Record<string, string | string[] | undefined>;
 export const PAGE_SIZE = 50;
+
 export const searchValue = (value: string | string[] | undefined) =>
   typeof value === "string" ? value.trim() : "";
+
+function searchValues(value: string | string[] | undefined): string[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
 export function pageNumber(value: string | string[] | undefined) {
   const page = Number(searchValue(value));
   return Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1_000_000) : 1;
 }
 
+function epochMsSql(columnRef: string): Prisma.Sql {
+  return Prisma.raw(
+    `CAST(ROUND(CASE WHEN typeof(${columnRef}) IN ('integer', 'real') THEN ${columnRef} ELSE unixepoch(${columnRef}, 'subsec') * 1000.0 END) AS INTEGER)`,
+  );
+}
+
+function escapeLike(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
+}
+
+function likePattern(value: string): string {
+  return `%${escapeLike(value)}%`;
+}
+
 type UsageRecord = {
   id: string;
+  annotationTargetId: string;
   studentId: string;
   classId: string | null;
   quizId: string | null;
@@ -41,6 +88,63 @@ type UsageRecord = {
   attemptId?: string | null;
   /** Replaces the quiz line under the activity title. */
   subtitle?: string;
+};
+
+type UsageKindSqlConfig = {
+  tableSql: Prisma.Sql;
+  targetType: ResearchAnnotationTargetType;
+  targetIdSql: Prisma.Sql;
+  sortCol: string;
+  extraWhere: Prisma.Sql | null;
+  hasStudentNameSnapshot: boolean;
+};
+
+/**
+ * Static compile-time per-kind SQL table & column map (never interpolated from
+ * user input). Keeps count and pagination queries on one shared scope and
+ * avoids SQLite P2029 bind-parameter limits for large result sets.
+ */
+const USAGE_KIND_SQL: Record<UsageKind, UsageKindSqlConfig> = {
+  results: {
+    tableSql: Prisma.raw('"ExamResult"'),
+    targetType: "USAGE_QUIZ_ATTEMPT",
+    targetIdSql: Prisma.raw("t.quizAttemptId"),
+    sortCol: "t.completedAt",
+    extraWhere: null,
+    hasStudentNameSnapshot: true,
+  },
+  attempts: {
+    tableSql: Prisma.raw('"QuizAttempt"'),
+    targetType: "USAGE_QUIZ_ATTEMPT",
+    targetIdSql: Prisma.raw("t.id"),
+    sortCol: "t.startedAt",
+    extraWhere: Prisma.raw("t.completedAt IS NULL"),
+    hasStudentNameSnapshot: false,
+  },
+  practice: {
+    tableSql: Prisma.raw('"QuizPracticeAttempt"'),
+    targetType: "USAGE_PRACTICE",
+    targetIdSql: Prisma.raw("t.id"),
+    sortCol: "t.startedAt",
+    extraWhere: null,
+    hasStudentNameSnapshot: false,
+  },
+  simulations: {
+    tableSql: Prisma.raw('"SimulationSession"'),
+    targetType: "USAGE_SIMULATION",
+    targetIdSql: Prisma.raw("t.id"),
+    sortCol: "t.startedAt",
+    extraWhere: null,
+    hasStudentNameSnapshot: false,
+  },
+  materials: {
+    tableSql: Prisma.raw('"LearningResourceSession"'),
+    targetType: "USAGE_MATERIAL",
+    targetIdSql: Prisma.raw("t.id"),
+    sortCol: "t.openedAt",
+    extraWhere: null,
+    hasStudentNameSnapshot: false,
+  },
 };
 
 /**
@@ -88,6 +192,133 @@ export function unassignedClassLabel(row: {
   }
 }
 
+async function queryUsagePageIds(opts: {
+  kind: UsageKind;
+  studentId: string;
+  classId: string;
+  q: string;
+  tagIds: string[];
+  tagMatch: TagFilterMatchMode;
+  hasDescription: boolean;
+  page: number;
+}): Promise<{ total: number; pageIds: string[] }> {
+  const cfg = USAGE_KIND_SQL[opts.kind];
+  const conditions: Prisma.Sql[] = [Prisma.sql`1 = 1`];
+
+  if (cfg.extraWhere) {
+    conditions.push(cfg.extraWhere);
+  }
+  if (opts.studentId) {
+    conditions.push(Prisma.sql`t.studentId = ${opts.studentId}`);
+  }
+  if (opts.classId) {
+    conditions.push(Prisma.sql`t.classId = ${opts.classId}`);
+  }
+  if (opts.q) {
+    const pattern = likePattern(opts.q);
+    const normalizedDescPattern = likePattern(
+      opts.q.normalize("NFC").toLowerCase(),
+    );
+    const normalizedTagPattern = likePattern(normalizeTagKey(opts.q));
+    const orClauses: Prisma.Sql[] = [
+      Prisma.sql`u.firstName LIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`u.lastName LIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`(u.firstName || ' ' || u.lastName) LIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`u.email LIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`u.username LIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`EXISTS (
+        SELECT 1
+        FROM "ResearchAnnotation" ra
+        LEFT JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        LEFT JOIN "ResearchTag" rt ON rt.id = rat.tagId
+        WHERE ra.targetType = ${cfg.targetType}
+          AND ra.targetId = ${cfg.targetIdSql}
+          AND (
+            ra.descriptionNormalized LIKE ${normalizedDescPattern} ESCAPE '\\'
+            OR rt.normalizedName LIKE ${normalizedTagPattern} ESCAPE '\\'
+          )
+      )`,
+    ];
+    if (cfg.hasStudentNameSnapshot) {
+      orClauses.push(Prisma.sql`t.studentName LIKE ${pattern} ESCAPE '\\'`);
+    }
+    conditions.push(Prisma.sql`(${Prisma.join(orClauses, " OR ")})`);
+  }
+
+  if (opts.tagIds.length > 0) {
+    const idList = Prisma.join(opts.tagIds.map((id) => Prisma.sql`${id}`));
+    if (opts.tagMatch === "all" && opts.tagIds.length > 1) {
+      conditions.push(Prisma.sql`(
+        SELECT COUNT(DISTINCT rat.tagId)
+        FROM "ResearchAnnotation" ra
+        INNER JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        WHERE ra.targetType = ${cfg.targetType}
+          AND ra.targetId = ${cfg.targetIdSql}
+          AND rat.tagId IN (${idList})
+      ) = ${opts.tagIds.length}`);
+    } else {
+      conditions.push(Prisma.sql`EXISTS (
+        SELECT 1
+        FROM "ResearchAnnotation" ra
+        INNER JOIN "ResearchAnnotationTag" rat ON rat.annotationId = ra.id
+        WHERE ra.targetType = ${cfg.targetType}
+          AND ra.targetId = ${cfg.targetIdSql}
+          AND rat.tagId IN (${idList})
+      )`);
+    }
+  }
+
+  if (opts.hasDescription) {
+    conditions.push(Prisma.sql`EXISTS (
+      SELECT 1
+      FROM "ResearchAnnotation" ra
+      WHERE ra.targetType = ${cfg.targetType}
+        AND ra.targetId = ${cfg.targetIdSql}
+        AND ra.description <> ''
+    )`);
+  }
+
+  const whereSql = Prisma.join(conditions, " AND ");
+  const offset = (opts.page - 1) * PAGE_SIZE;
+
+  const [countRows, idRows] = await Promise.all([
+    prisma.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`
+      SELECT COUNT(*) AS total
+      FROM ${cfg.tableSql} t
+      LEFT JOIN "Student" s ON s.id = t.studentId
+      LEFT JOIN "User" u ON u.id = s.userId
+      WHERE ${whereSql}
+    `),
+    prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT t.id AS id
+      FROM ${cfg.tableSql} t
+      LEFT JOIN "Student" s ON s.id = t.studentId
+      LEFT JOIN "User" u ON u.id = s.userId
+      WHERE ${whereSql}
+      ORDER BY ${epochMsSql(cfg.sortCol)} DESC, t.id DESC
+      LIMIT ${PAGE_SIZE} OFFSET ${offset}
+    `),
+  ]);
+
+  return {
+    total: Number(countRows[0]?.total ?? 0),
+    pageIds: idRows.map((row) => row.id),
+  };
+}
+
+function orderByIds<T extends { id: string }>(
+  rows: readonly T[],
+  ids: readonly string[],
+): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ordered: T[] = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (row) ordered.push(row);
+  }
+  return ordered;
+}
+
 /** Admin-data (admin + research scientist), paginated reads of the recorded activity, including durable archives. */
 export async function getAdminUsage(params: AdminSearchParams) {
   await requireStatsUser("admin");
@@ -98,274 +329,282 @@ export async function getAdminUsage(params: AdminSearchParams) {
   const page = pageNumber(params.page);
   const studentId = searchValue(params.studentId);
   const classId = searchValue(params.classId);
-  const q = searchValue(params.q);
-  const matchingStudents = q
-    ? await prisma.student.findMany({
-        where: {
-          user: {
-            OR: [
-              { firstName: { contains: q } },
-              { lastName: { contains: q } },
-              { email: { contains: q } },
-              { username: { contains: q } },
-            ],
-          },
-        },
-        select: { id: true },
-      })
-    : [];
-  const scope = {
-    ...(studentId && { studentId }),
-    ...(classId && { classId }),
-  };
-  const matches = {
-    studentId: { in: matchingStudents.map((student) => student.id) },
-  };
-  const where = { ...scope, ...(q && { AND: [matches] }) };
-  const resultsWhere = {
-    ...scope,
-    ...(q && { OR: [matches, { studentName: { contains: q } }] }),
-  };
-  const pagination = { skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE };
-  let records: UsageRecord[];
-  let total: number;
+  const q = sanitizeSearchQuery(searchValue(params.q));
 
-  if (kind === "results") {
-    const [rows, count] = await Promise.all([
-      prisma.examResult.findMany({
-        where: resultsWhere,
-        ...pagination,
-        orderBy: [{ completedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          quizAttemptId: true,
-          studentId: true,
-          classId: true,
-          quizId: true,
-          studentName: true,
-          className: true,
-          quizName: true,
-          practiceVersionName: true,
-          completedAt: true,
-          score: true,
+  const parsedTags = parseTagIdList(searchValues(params.tagId), {
+    strict: false,
+    maxItems: MAX_SELECTED_TAGS,
+  });
+  const tagIds = parsedTags.ok ? parsedTags.value : [];
+  const rawTagMatch = searchValue(params.tagMatch);
+  const tagMatch: TagFilterMatchMode = rawTagMatch === "all" ? "all" : "any";
+  const rawHasDesc = searchValue(params.hasDescription);
+  const hasDescription = rawHasDesc === "1" || rawHasDesc === "true";
+
+  const [{ total, pageIds }, tags] = await Promise.all([
+    queryUsagePageIds({
+      kind,
+      studentId,
+      classId,
+      q,
+      tagIds,
+      tagMatch,
+      hasDescription,
+      page,
+    }),
+    listResearchTagsWithCounts(kind),
+  ]);
+
+  let records: UsageRecord[] = [];
+
+  if (pageIds.length > 0) {
+    if (kind === "results") {
+      const rows = orderByIds(
+        await prisma.examResult.findMany({
+          where: { id: { in: pageIds } },
+          select: {
+            id: true,
+            quizAttemptId: true,
+            studentId: true,
+            classId: true,
+            quizId: true,
+            studentName: true,
+            className: true,
+            quizName: true,
+            practiceVersionName: true,
+            completedAt: true,
+            score: true,
+          },
+        }),
+        pageIds,
+      );
+      records = rows.map((row) => ({
+        ...row,
+        annotationTargetId: row.quizAttemptId,
+        title: row.practiceVersionName
+          ? `${row.quizName} (alternative: ${row.practiceVersionName})`
+          : row.quizName,
+        startedAt: row.completedAt,
+        completedAt: null,
+        detail: `${Math.round(row.score * 100) / 100}%`,
+        href: `/admin/classes/${row.classId}/students/${row.studentId}/attempts/${row.quizAttemptId}`,
+      }));
+    } else if (kind === "attempts") {
+      const rows = orderByIds(
+        await prisma.quizAttempt.findMany({
+          where: { id: { in: pageIds } },
+          select: {
+            id: true,
+            studentId: true,
+            classId: true,
+            quizId: true,
+            startedAt: true,
+            completedAt: true,
+            practiceVersionName: true,
+          },
+        }),
+        pageIds,
+      );
+      records = rows.map((row) => ({
+        ...row,
+        annotationTargetId: row.id,
+        title: row.practiceVersionName
+          ? `Quiz (alternative: ${row.practiceVersionName})`
+          : "Quiz",
+        detail: "In progress",
+      }));
+    } else if (kind === "practice") {
+      const rows = orderByIds(
+        await prisma.quizPracticeAttempt.findMany({
+          where: { id: { in: pageIds } },
+          select: {
+            id: true,
+            studentId: true,
+            classId: true,
+            quizId: true,
+            versionName: true,
+            score: true,
+            startedAt: true,
+            completedAt: true,
+          },
+        }),
+        pageIds,
+      );
+      records = rows.map((row) => ({
+        ...row,
+        annotationTargetId: row.id,
+        title: row.versionName,
+        detail: row.completedAt
+          ? `Completed · ${row.score === null ? "—" : `${Math.round(row.score * 100) / 100}%`}`
+          : "In progress",
+      }));
+    } else if (kind === "materials") {
+      const rows = orderByIds(
+        await prisma.learningResourceSession.findMany({
+          where: { id: { in: pageIds } },
+          select: {
+            id: true,
+            studentId: true,
+            classId: true,
+            quizId: true,
+            attemptId: true,
+            materialId: true,
+            materialTitle: true,
+            surface: true,
+            recommended: true,
+            pageStart: true,
+            pageEnd: true,
+            openedAt: true,
+            endedAt: true,
+            dwellMs: true,
+            activeMs: true,
+            clickCount: true,
+            pdfOpenCount: true,
+            pagesViewed: true,
+          },
+        }),
+        pageIds,
+      );
+      const materials = await prisma.learningMaterial.findMany({
+        where: { id: { in: [...new Set(rows.map((row) => row.materialId))] } },
+        select: { id: true, title: true, originalName: true },
+      });
+      const current = new Map(materials.map((m) => [m.id, m]));
+      records = rows.map((row) => {
+        const material = current.get(row.materialId);
+        const pages =
+          row.pageStart === null
+            ? ""
+            : row.pageEnd === null || row.pageEnd === row.pageStart
+              ? ` p. ${row.pageStart}`
+              : ` pp. ${row.pageStart}–${row.pageEnd}`;
+        return {
+          id: row.id,
+          annotationTargetId: row.id,
+          studentId: row.studentId,
+          classId: row.classId,
+          quizId: row.quizId,
+          attemptId: row.attemptId,
+          surface: row.surface,
+          title:
+            material?.title ||
+            material?.originalName ||
+            (row.materialTitle
+              ? `${row.materialTitle} (removed)`
+              : "Removed material"),
+          href: material ? `/admin/materials/${row.materialId}` : undefined,
+          subtitle: row.recommended
+            ? `Recommended${pages}`
+            : "Self-directed reading",
+          startedAt: row.openedAt,
+          completedAt: row.endedAt,
+          detail: `${formatDurationMs(row.activeMs)} active / ${formatDurationMs(row.dwellMs)} visible · ${row.pagesViewed} ${row.pagesViewed === 1 ? "page" : "pages"} viewed · ${row.clickCount} clicks · ${row.pdfOpenCount} PDF opens · ${resourceSurfaceLabel(row.surface)}`,
+        };
+      });
+    } else {
+      const rows = orderByIds(
+        await prisma.simulationSession.findMany({
+          where: { id: { in: pageIds } },
+          select: {
+            id: true,
+            studentId: true,
+            classId: true,
+            quizId: true,
+            attemptId: true,
+            simulationId: true,
+            startedAt: true,
+            endedAt: true,
+            activeMs: true,
+            dwellMs: true,
+            interactionCount: true,
+            paramChanges: true,
+            surface: true,
+            viewport: true,
+          },
+        }),
+        pageIds,
+      );
+      const simulations = await prisma.questionSimulation.findMany({
+        where: {
+          id: { in: [...new Set(rows.map((row) => row.simulationId))] },
         },
-      }),
-      prisma.examResult.count({ where: resultsWhere }),
-    ]);
-    total = count;
-    records = rows.map((row) => ({
-      ...row,
-      title: row.practiceVersionName
-        ? `${row.quizName} (alternative: ${row.practiceVersionName})`
-        : row.quizName,
-      startedAt: row.completedAt,
-      detail: `${Math.round(row.score * 100) / 100}%`,
-      href: `/admin/classes/${row.classId}/students/${row.studentId}/attempts/${row.quizAttemptId}`,
-    }));
-  } else if (kind === "attempts") {
-    const filter = { ...where, completedAt: null };
-    const [rows, count] = await Promise.all([
-      prisma.quizAttempt.findMany({
-        where: filter,
-        ...pagination,
-        orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          studentId: true,
-          classId: true,
-          quizId: true,
-          startedAt: true,
-          completedAt: true,
-          practiceVersionName: true,
-        },
-      }),
-      prisma.quizAttempt.count({ where: filter }),
-    ]);
-    total = count;
-    records = rows.map((row) => ({
-      ...row,
-      title: row.practiceVersionName
-        ? `Quiz (alternative: ${row.practiceVersionName})`
-        : "Quiz",
-      detail: "In progress",
-    }));
-  } else if (kind === "practice") {
-    const [rows, count] = await Promise.all([
-      prisma.quizPracticeAttempt.findMany({
-        where,
-        ...pagination,
-        orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          studentId: true,
-          classId: true,
-          quizId: true,
-          versionName: true,
-          score: true,
-          startedAt: true,
-          completedAt: true,
-        },
-      }),
-      prisma.quizPracticeAttempt.count({ where }),
-    ]);
-    total = count;
-    records = rows.map((row) => ({
-      ...row,
-      title: row.versionName,
-      detail: row.completedAt
-        ? `Completed · ${row.score === null ? "—" : `${Math.round(row.score * 100) / 100}%`}`
-        : "In progress",
-    }));
-  } else if (kind === "materials") {
-    const [rows, count] = await Promise.all([
-      prisma.learningResourceSession.findMany({
-        where,
-        ...pagination,
-        orderBy: [{ openedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          studentId: true,
-          classId: true,
-          quizId: true,
-          attemptId: true,
-          materialId: true,
-          materialTitle: true,
-          surface: true,
-          recommended: true,
-          pageStart: true,
-          pageEnd: true,
-          openedAt: true,
-          endedAt: true,
-          dwellMs: true,
-          activeMs: true,
-          clickCount: true,
-          pdfOpenCount: true,
-          pagesViewed: true,
-        },
-      }),
-      prisma.learningResourceSession.count({ where }),
-    ]);
-    const materials = await prisma.learningMaterial.findMany({
-      where: { id: { in: [...new Set(rows.map((row) => row.materialId))] } },
-      select: { id: true, title: true, originalName: true },
-    });
-    const current = new Map(materials.map((m) => [m.id, m]));
-    total = count;
-    records = rows.map((row) => {
-      const material = current.get(row.materialId);
-      const pages =
-        row.pageStart === null
-          ? ""
-          : row.pageEnd === null || row.pageEnd === row.pageStart
-            ? ` p. ${row.pageStart}`
-            : ` pp. ${row.pageStart}–${row.pageEnd}`;
-      return {
-        id: row.id,
-        studentId: row.studentId,
-        classId: row.classId,
-        quizId: row.quizId,
-        attemptId: row.attemptId,
-        surface: row.surface,
-        title:
-          material?.title ||
-          material?.originalName ||
-          (row.materialTitle
-            ? `${row.materialTitle} (removed)`
-            : "Removed material"),
-        href: material ? `/admin/materials/${row.materialId}` : undefined,
-        subtitle: row.recommended
-          ? `Recommended${pages}`
-          : "Self-directed reading",
-        startedAt: row.openedAt,
+        select: { id: true, title: true },
+      });
+      const titles = new Map(simulations.map((sim) => [sim.id, sim.title]));
+      records = rows.map((row) => ({
+        ...row,
+        annotationTargetId: row.id,
+        title: titles.get(row.simulationId) || "Removed simulation",
         completedAt: row.endedAt,
-        detail: `${formatDurationMs(row.activeMs)} active / ${formatDurationMs(row.dwellMs)} visible · ${row.pagesViewed} ${row.pagesViewed === 1 ? "page" : "pages"} viewed · ${row.clickCount} clicks · ${row.pdfOpenCount} PDF opens · ${resourceSurfaceLabel(row.surface)}`,
-      };
-    });
-  } else {
-    const [rows, count] = await Promise.all([
-      prisma.simulationSession.findMany({
-        where,
-        ...pagination,
-        orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          studentId: true,
-          classId: true,
-          quizId: true,
-          attemptId: true,
-          simulationId: true,
-          startedAt: true,
-          endedAt: true,
-          activeMs: true,
-          dwellMs: true,
-          interactionCount: true,
-          paramChanges: true,
-          surface: true,
-          viewport: true,
-        },
-      }),
-      prisma.simulationSession.count({ where }),
-    ]);
-    const simulations = await prisma.questionSimulation.findMany({
-      where: { id: { in: [...new Set(rows.map((row) => row.simulationId))] } },
-      select: { id: true, title: true },
-    });
-    const titles = new Map(simulations.map((sim) => [sim.id, sim.title]));
-    total = count;
-    records = rows.map((row) => ({
-      ...row,
-      title: titles.get(row.simulationId) || "Removed simulation",
-      completedAt: row.endedAt,
-      detail: `${formatDurationMs(row.activeMs)} active / ${formatDurationMs(row.dwellMs)} open · ${row.interactionCount} interactions · ${row.paramChanges} control changes · ${simulationSurfaceLabel(row.surface)} (${simulationViewportLabel(row.viewport, row.surface)})`,
-    }));
+        detail: `${formatDurationMs(row.activeMs)} active / ${formatDurationMs(row.dwellMs)} open · ${row.interactionCount} interactions · ${row.paramChanges} control changes · ${simulationSurfaceLabel(row.surface)} (${simulationViewportLabel(row.viewport, row.surface)})`,
+      }));
+    }
   }
 
-  // Resolve only this page's identities. Relation-free records survive deleted accounts/classes.
+  const annotationTargetType = usageKindToTargetType(kind);
   const unassignedStudentIds = [
     ...new Set(records.flatMap((row) => (row.classId ? [] : [row.studentId]))),
   ];
-  const [students, classes, quizzes, enrollments] = await Promise.all([
-    prisma.student.findMany({
-      where: { id: { in: [...new Set(records.map((row) => row.studentId))] } },
-      select: {
-        id: true,
-        user: { select: { firstName: true, lastName: true, email: true } },
-      },
-    }),
-    prisma.class.findMany({
-      where: {
-        id: {
-          in: [
-            ...new Set(
-              records.flatMap((row) => (row.classId ? [row.classId] : [])),
-            ),
-          ],
-        },
-      },
-      select: { id: true, name: true },
-    }),
-    prisma.quiz.findMany({
-      where: {
-        id: {
-          in: [
-            ...new Set(
-              records.flatMap((row) => (row.quizId ? [row.quizId] : [])),
-            ),
-          ],
-        },
-      },
-      select: { id: true, name: true },
-    }),
-    // For rows without a class: which classes the student is in today, so a
-    // library open isn't mistaken for a student who isn't enrolled anywhere.
-    unassignedStudentIds.length > 0
-      ? prisma.classEnrollment.findMany({
-          where: { studentId: { in: unassignedStudentIds } },
-          orderBy: { joinedAt: "asc" },
-          select: { studentId: true, class: { select: { name: true } } },
-        })
-      : [],
-  ]);
+
+  // Resolve only this page's identities & annotations. Relation-free records survive deleted accounts/classes.
+  const [students, classes, quizzes, enrollments, annotationsByTarget] =
+    await Promise.all([
+      records.length > 0
+        ? prisma.student.findMany({
+            where: {
+              id: { in: [...new Set(records.map((row) => row.studentId))] },
+            },
+            select: {
+              id: true,
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      records.length > 0
+        ? prisma.class.findMany({
+            where: {
+              id: {
+                in: [
+                  ...new Set(
+                    records.flatMap((row) =>
+                      row.classId ? [row.classId] : [],
+                    ),
+                  ),
+                ],
+              },
+            },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      records.length > 0
+        ? prisma.quiz.findMany({
+            where: {
+              id: {
+                in: [
+                  ...new Set(
+                    records.flatMap((row) => (row.quizId ? [row.quizId] : [])),
+                  ),
+                ],
+              },
+            },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      unassignedStudentIds.length > 0
+        ? prisma.classEnrollment.findMany({
+            where: { studentId: { in: unassignedStudentIds } },
+            orderBy: { joinedAt: "asc" },
+            select: { studentId: true, class: { select: { name: true } } },
+          })
+        : Promise.resolve([]),
+      loadAnnotationsForTargets(
+        annotationTargetType,
+        records.map((row) => row.annotationTargetId),
+      ),
+    ]);
+
   const studentNames = new Map(
     students.map((student) => [student.id, student.user]),
   );
@@ -375,6 +614,7 @@ export async function getAdminUsage(params: AdminSearchParams) {
   for (const { studentId: id, class: cls } of enrollments) {
     enrolledIn.set(id, [...(enrolledIn.get(id) ?? []), cls.name]);
   }
+
   return {
     kind,
     q,
@@ -382,6 +622,10 @@ export async function getAdminUsage(params: AdminSearchParams) {
     total,
     studentId,
     classId,
+    tagIds,
+    tagMatch,
+    hasDescription,
+    tags: tags as ResearchTagFilterOption[],
     records: records.map(({ attemptId, surface, subtitle, ...row }) => {
       const student = studentNames.get(row.studentId);
       const quizName = row.quizId
@@ -391,8 +635,13 @@ export async function getAdminUsage(params: AdminSearchParams) {
         ? null
         : unassignedClassLabel({ surface, attemptId });
       const currentClasses = enrolledIn.get(row.studentId);
+      const annotation: ResearchAnnotationSummary =
+        annotationsByTarget.get(row.annotationTargetId) ??
+        emptyAnnotationSummary();
       return {
         ...row,
+        annotationTargetType,
+        annotation,
         studentName: student
           ? `${student.firstName} ${student.lastName}`
           : row.studentName || "Deleted student",

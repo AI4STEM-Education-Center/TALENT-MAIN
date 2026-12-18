@@ -129,6 +129,10 @@ export const RESEARCH_EXPORT_FIELDS = {
     "id kind replyTo versions irbSubject irbBody surveySubject surveyBody attachments audience appOrigin status scheduledAt startedAt completedAt error createdById createdAt",
   ResearchEmailDelivery:
     "id campaignId userId recipient variant status attempts lastError nextAttemptAt claimedAt sentAt createdAt",
+  ResearchTag: "id name color createdById createdAt updatedAt",
+  ResearchAnnotation:
+    "id targetType targetId description createdById updatedById createdAt updatedAt",
+  ResearchAnnotationTag: "annotationId tagId createdById createdAt",
 } as const;
 
 // Column descriptions for data_dictionary.csv. Prisma 7's runtime DMMF drops
@@ -185,6 +189,29 @@ export const RESEARCH_EXPORT_FIELD_DOCS: Partial<
     compensationCents:
       "Snapshot of the compensation amount in whole USD cents at submission time",
     status: "Delivery state: PENDING, SENT, or FAILED",
+  },
+  ResearchTag: {
+    id: "Unique ResearchTag identifier",
+    name: "Display label of the shared research tag",
+    color:
+      "UI color token (slate, blue, emerald, amber, rose, violet, cyan, orange)",
+    createdById:
+      "User.id of the admin or research scientist who created the tag",
+  },
+  ResearchAnnotation: {
+    id: "Unique ResearchAnnotation identifier",
+    targetType:
+      "Polymorphic target domain: STUDENT (Student.id), USAGE_QUIZ_ATTEMPT (QuizAttempt.id / ExamResult.quizAttemptId), USAGE_PRACTICE (QuizPracticeAttempt.id), USAGE_SIMULATION (SimulationSession.id), or USAGE_MATERIAL (LearningResourceSession.id)",
+    targetId:
+      "Identifier of the annotated target in the table named by targetType (relation-free: survives account/attempt archival)",
+    description: "Free-text research description/notes for this target",
+    createdById: "User.id who first created the annotation",
+    updatedById: "User.id who last updated the annotation",
+  },
+  ResearchAnnotationTag: {
+    annotationId: "ResearchAnnotation.id",
+    tagId: "ResearchTag.id",
+    createdById: "User.id who attached this tag to the annotation",
   },
 };
 
@@ -281,6 +308,9 @@ export const RESEARCH_EXPORT_TABLE_SCOPES: Record<
   ResearchEmailTemplate: "config",
   ResearchEmailCampaign: "config",
   ResearchEmailDelivery: "config",
+  ResearchTag: "data",
+  ResearchAnnotation: "data",
+  ResearchAnnotationTag: "data",
 };
 
 /**
