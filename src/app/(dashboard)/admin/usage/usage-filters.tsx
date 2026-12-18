@@ -51,8 +51,19 @@ export function UsageFilters({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [prevKind, setPrevKind] = useState(kind);
   const [kindValue, setKindValue] = useState(kind);
+  if (kind !== prevKind) {
+    setPrevKind(kind);
+    setKindValue(kind);
+  }
+
+  const [prevQ, setPrevQ] = useState(q);
   const [query, setQuery] = useState(q);
+  if (q !== prevQ) {
+    setPrevQ(q);
+    setQuery(q);
+  }
 
   const [optimistic, setOptimistic] = useOptimistic({
     tagIds,
