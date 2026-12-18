@@ -1,0 +1,26 @@
+id,miss_one,miss_three,note
+S1,,,Calcium density and differential absorption.
+S2,,,Film and digital sensor.
+S3,,,Friction at the feet.
+S4,,,Loss of grip prevents a turn. No unexpanded window can cover the full reference interval.
+V1,,A,A counts the hand itself when it has three clips. The key requires the skull then fractured forearm.
+V2,AB,,White circles. A and B initially abstained.
+V3,D,,Direction and color for both forces required.
+V4,,,8 and a yellow winding key. Ignore the car versus train naming variation.
+M1,,,Upward and positive.
+M2,,,Green and minus 2L.
+M3,,,0.8 kg and 6.56 N.
+M4,,BC,Printed 25 kg versus correct 250 kg. B and C endorsed the error with three clips.
+N1,,,Negative control.
+N2,,,Negative control.
+X1,ABCD,ABCD,The incomplete RGB description misses additional colors in the reference rainbow.
+X2,,,X-ray panel below and shorter wavelength.
+X3,ABCD,ABCD,The flashlight is absent from the descriptions. A hand alone is insufficient.
+X4,AD,A,Angular frequency required.
+X5,BC,BCD,The requested word is CONSERVED.
+X6,A,C,The final reversal starts at minus L. D returned the right sign but referred to an earlier time with one clip.
+X7,D,,Speed up and slow down and change direction.
+X8,A,,7150 times 2 and 14300 N. The lecture labels it resultant force.
+X9,,,3400 minus 400 and 2.5 metres per second squared.
+X10,,,Negative control.
+X11,,,Negative control.

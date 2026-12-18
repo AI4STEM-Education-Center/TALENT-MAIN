@@ -34,7 +34,7 @@ export async function GET(
   const alreadyLinked = new Set(existing.map((e) => e.materialId));
 
   const materials = await prisma.learningMaterial.findMany({
-    where: { teacherId: teacher.id, uploadStatus: "READY" },
+    where: { teacherId: teacher.id, uploadStatus: "READY", sourceType: "FILE" },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,

@@ -1,3 +1,4 @@
+import { deleteVideoMaterial } from "@/lib/video/lifecycle";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -163,6 +164,11 @@ export async function DELETE(
   const remaining = await prisma.materialClass.count({ where: { materialId } });
   if (remaining > 0) {
     return NextResponse.json({ success: true, deleted: false, remaining });
+  }
+
+  if (material.sourceType === "YOUTUBE") {
+    await deleteVideoMaterial(materialId);
+    return NextResponse.json({ success: true, deleted: true });
   }
 
   // Signal any in-flight processing to stop before we remove the data

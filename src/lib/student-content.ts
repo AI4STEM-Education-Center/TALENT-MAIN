@@ -41,6 +41,10 @@ export type StudentMaterial = {
   topic: { id: string; name: string } | null;
   /** Every enrolled class this material reaches the student through. */
   classes: GrantingClass[];
+  /** "FILE" (PDF) or "YOUTUBE" (published lesson video). */
+  sourceType: string;
+  /** Present for YouTube lessons only. */
+  video: { youtubeId: string; durationMs: number; clipCount: number } | null;
 };
 
 export type StudentSimulation = {
@@ -79,7 +83,21 @@ export async function listStudentMaterials(
   const links = await prisma.materialClass.findMany({
     where: {
       class: { disabledAt: null, enrollments: { some: { studentId } } },
-      material: { uploadStatus: "READY" },
+      material: {
+        uploadStatus: "READY",
+        // A YouTube lesson is visible only once a revision is published and
+        // the source is not confirmed removed. Drafts never reach students.
+        OR: process.env.VIDEO_FEATURE_ENABLED !== "true" ? [{sourceType:"FILE"}] : [
+          { sourceType: "FILE" },
+          {
+            sourceType: "YOUTUBE",
+            video: {
+              publishedRevisionId: { not: null },
+              availability: { not: "REMOVED" },
+            },
+          },
+        ],
+      },
     },
     orderBy: { material: { createdAt: "desc" } },
     select: {
@@ -93,6 +111,20 @@ export async function listStudentMaterials(
           totalPages: true,
           processingStatus: true,
           createdAt: true,
+          sourceType: true,
+          video: {
+            select: {
+              youtubeId: true,
+              durationMs: true,
+              publishedRevision: {
+                select: {
+                  _count: {
+                    select: { clips: { where: { status: "APPROVED" } } },
+                  },
+                },
+              },
+            },
+          },
           topic: { select: { id: true, name: true, contentType: true } },
         },
       },
@@ -101,7 +133,7 @@ export async function listStudentMaterials(
 
   const byMaterial = new Map<string, StudentMaterial>();
   for (const link of links) {
-    const { topic, createdAt, ...material } = link.material;
+    const { topic, createdAt, video, ...material } = link.material;
     const existing = byMaterial.get(material.id);
     if (existing) {
       // Same material, second enrolled class — record the extra grant only.
@@ -118,6 +150,14 @@ export async function listStudentMaterials(
           ? { id: topic.id, name: topic.name }
           : null,
       classes: [link.class],
+      video: video
+        ? {
+            youtubeId: video.youtubeId,
+            durationMs: video.durationMs,
+            // Upper bound: class-scoped clips are filtered on the reader page.
+            clipCount: video.publishedRevision?._count.clips ?? 0,
+          }
+        : null,
     });
   }
 
@@ -128,6 +168,7 @@ export async function listStudentMaterials(
 function studentMaterialWhere(studentId: string, materialId?: string) {
   return {
     id: materialId,
+    sourceType: "FILE",
     uploadStatus: "READY",
     classLinks: {
       some: {

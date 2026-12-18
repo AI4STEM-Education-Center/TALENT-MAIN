@@ -11,6 +11,7 @@ export default async function AdminMaterialPoolPage() {
       where: {
         teacherId: null,
         uploadStatus: "READY",
+        sourceType: "FILE",
         processingStatus: "SUCCESS",
       },
       select: {

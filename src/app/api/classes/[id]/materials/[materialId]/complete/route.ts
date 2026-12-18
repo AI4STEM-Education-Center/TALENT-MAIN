@@ -43,6 +43,7 @@ export async function POST(
 
   if (
     !material ||
+    material.sourceType !== "FILE" ||
     material.teacherId !== teacher.id ||
     !(await materialLinkedToClass(materialId, classId))
   ) {

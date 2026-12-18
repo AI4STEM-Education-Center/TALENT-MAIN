@@ -53,6 +53,11 @@ export const USE_CASES = [
   // See src/lib/guardrail-check.ts.
   "guardrail_jailbreak",
   "guardrail_offtopic",
+  // YouTube lesson search: orders up to five candidate excerpts by their
+  // approved text and checks that the top one really supports the request.
+  // Learner-originated text is only sent when this provider is "local". See
+  // src/lib/video/rerank.ts.
+  "video_rerank",
 ] as const;
 
 export type UseCase = (typeof USE_CASES)[number];

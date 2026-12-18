@@ -20,7 +20,8 @@ export async function materialLinkedToClass(
  */
 export async function listClassMaterials(classId: string) {
   const links = await prisma.materialClass.findMany({
-    where: { classId },
+    // Documents only: YouTube lessons are listed by listClassVideos.
+    where: { classId, material: { sourceType: "FILE" } },
     orderBy: { material: { createdAt: "desc" } },
     select: {
       material: {

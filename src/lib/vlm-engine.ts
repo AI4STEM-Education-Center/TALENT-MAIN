@@ -242,6 +242,8 @@ export async function processMaterial(materialId: string) {
   });
 
   if (!material) throw new Error("Material not found");
+  if (material.sourceType !== "FILE")
+    throw new Error("Only uploaded documents have pages to process");
   if (material.pages.length === 0)
     throw new Error("No pages found for material");
 

@@ -1,0 +1,26 @@
+id,surface,concept,request
+S1,coach,Radiation absorption,I thought an X-ray would go straight through everything. Can you show why the skeleton stands out?
+S2,study,Medical imaging,I'm revising how radiographs are made. Where does the picture get captured after the beam leaves the patient?
+S3,coach,Friction,When we flip the spinning wheel why doesn't the same trick work when the guy steps off the platform?
+S4,quiz,Friction,"Quiz topics: changing direction in sport, grip on wet turf, and net force. Score 1/3. Find a real-world example of slipping while trying to turn."
+V1,teacher,Medical imaging,Add an example to my diagnostic imaging unit that shows the sequence of patient scans after the hand.
+V2,study,Friction,Can you replay where they mark the guy's feet in the spinning bike demo? I missed the highlighting.
+V3,teacher,Force diagrams,Find the diagram of opposing pushes on the moving race car. I want my class to distinguish arrow directions and colors.
+V4,study,Force and mass,I lost the place in the force lesson. Find the little red wind-up vehicle with a number on the side and something on top.
+M1,coach,Right-hand rule,I'm mixing up the sign when the wheel turns counterclockwise. Can I see how to use my hand to tell?
+M2,coach,Angular momentum conservation,I got the starting and ending signs mixed up. Show the glowing wheel and how the person's spin balances it at the end.
+M3,quiz,Unit conversion,"Quiz topics: mass units, net force, and acceleration. Score 2/3. Review the worked force example where the toy's mass starts in grams."
+M4,teacher,Solving for mass,Check the final mass calculation for the ball against the slide before I assign it. I think the decimal place may be wrong.
+N1,teacher,Wave interference,Find the laser wavelength used in a double slit lab for the interference assignment.
+N2,study,Orbital motion,Where can I review the period of a moon around Jupiter?
+X1,teacher,Electromagnetic spectrum,I need the animation where light spreads into different colors for an introduction to the spectrum.
+X2,quiz,Wavelength,"Quiz topics: visible and invisible radiation, wave spacing and penetration. Score 1/3. Review the diagram comparing the wavelengths."
+X3,study,Shadows,I remember an everyday example with a shadow on the wall before they showed the bones. Can I watch it again?
+X4,study,Rotational motion,I forgot the physics word for spin rate. It flashed up when the camera moved in on the center of the bike wheel.
+X5,teacher,Angular momentum conservation,Find the single word overlay that introduces the conservation principle before the presenter flips the wheel again.
+X6,study,Angular momentum conservation,Show me the direction marker and sign while the wheel is held flat just before the last flip.
+X7,quiz,Unbalanced forces,"Quiz topics: velocity, direction and unbalanced forces. Score 1/3. Find the basketball recap listing the different ways motion can change."
+X8,quiz,Force and mass,"Quiz topics: using Newton's second law and calculating thrust. Score 1/2. Review the spacecraft departure example and substitution."
+X9,coach,Net force,I added both forces for the blue car and got the acceleration wrong. Can you show the worked line?
+X10,quiz,Electric circuits,"Quiz topics: current and parallel branches. Score 1/2. Find the circuit demonstration with measured current."
+X11,coach,Sound waves,My resonance lab answer was wrong. What part shows the tuning fork used for the tube?

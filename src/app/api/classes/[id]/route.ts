@@ -100,7 +100,9 @@ export async function DELETE(
     where: { classId: id },
     select: {
       materialId: true,
-      material: { select: { storageKey: true, bucket: true } },
+      material: {
+        select: { storageKey: true, bucket: true, sourceType: true },
+      },
     },
   });
 
@@ -121,7 +123,7 @@ export async function DELETE(
     });
     if (remaining > 0) continue;
 
-    if (bucket && link.material) {
+    if (bucket && link.material && link.material.sourceType === "FILE") {
       try {
         const prefix = materialPrefixFromStorageKey(link.material.storageKey);
         const keys = await listS3Objects(bucket, prefix);

@@ -157,6 +157,8 @@ export async function POST(req: NextRequest) {
         teacherId: actor.teacherId,
         uploadStatus: "READY",
         processingStatus: "SUCCESS",
+        // Video pool copying is disabled until rights and snapshot rules exist.
+        sourceType: "FILE",
       },
     });
     if (!material) {

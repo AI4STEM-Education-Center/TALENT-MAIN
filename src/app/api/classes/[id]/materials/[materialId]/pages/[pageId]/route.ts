@@ -37,6 +37,7 @@ export async function PATCH(
   });
   if (
     !material ||
+    material.sourceType !== "FILE" ||
     material.teacherId !== teacher.id ||
     !(await materialLinkedToClass(materialId, classId))
   ) {

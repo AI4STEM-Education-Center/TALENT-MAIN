@@ -141,6 +141,8 @@ const USE_CASE_LABELS: Record<UseCase, string> = {
   description_generation: "Exam Summary Generation",
   recommendation: "Recommendation",
   quiz_extraction: "Quiz PDF Extraction",
+  // Local Qwen4 ranking of YouTube lesson excerpts (learner text: local only).
+  video_rerank: "YouTube Lesson Ranking",
   // Falls back to the Quiz PDF Extraction model when left unassigned.
   syllabus_extraction: "Syllabus PDF Extraction",
   // Falls back to the Quiz PDF Extraction model when left unassigned.

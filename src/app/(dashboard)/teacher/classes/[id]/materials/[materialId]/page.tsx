@@ -41,6 +41,11 @@ export default async function MaterialViewerPage(props: {
     redirect(`/teacher/classes/${classId}/materials`);
   }
 
+  // YouTube lessons have their own studio (timeline, evidence, clips).
+  if (material.sourceType === "YOUTUBE") {
+    redirect(`/teacher/classes/${classId}/videos/${materialId}`);
+  }
+
   return (
     <div className="max-w-6xl p-6 space-y-8">
       <div className="flex items-center gap-x-4">

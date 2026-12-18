@@ -29,6 +29,7 @@ yarn-error.log*
 .env.development.local
 .env.test.local
 .env.production.local
+.env.video-demo
 
 # Vercel
 .vercel
@@ -46,6 +47,7 @@ next-env.d.ts
 /test/test-*.db*
 /test/test.queue.db*
 /test/test-*.queue.db*
+/test/test.video-fts.db*
 /coverage
 
 # Python legacy (keep .venv ignored)
@@ -72,3 +74,7 @@ scripts/config.box.env
 scripts/.state.env
 scripts/.state.env.tmp
 scripts/*.bak
+.tgrep/
+
+# Runtime resource samples written by a locally started server
+/prisma/resource-metrics/

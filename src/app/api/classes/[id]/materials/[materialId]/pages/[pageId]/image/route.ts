@@ -39,7 +39,7 @@ export async function GET(
     where: { id: materialId },
   });
 
-  if (!material)
+  if (!material || material.sourceType !== "FILE")
     return NextResponse.json({ error: "Material not found" }, { status: 404 });
 
   const pageRecord = await prisma.materialPage.findUnique({

@@ -57,9 +57,18 @@ model Teacher {
   consentExportRequests ConsentExportRequest[]
 }
 
-// Uploaded learning materials (S3 only). uploadStatus: "PENDING" | "READY" | "FAILED"
+// Learning materials. uploadStatus: "PENDING" | "READY" | "FAILED"
+//
+// sourceType: "FILE" (uploaded PDF in S3, the original and default kind) |
+// "YOUTUBE" (a linked YouTube lesson, see VideoSource). Every file-only reader
+// filters on sourceType "FILE". A YOUTUBE row keeps the legacy required file
+// columns inert — bucket "", storageKey "", sizeBytes 0, mimeType
+// "video/youtube" — and must never reach S3 cleanup, page processing or pool
+// copying. Student visibility of a YOUTUBE row additionally requires a
+// published revision (VideoSource.publishedRevisionId).
 model LearningMaterial {
   id           String  @id @default(cuid())
+  sourceType   String  @default("FILE")
   // NULL means this row is an administrator-managed global-pool snapshot.
   teacherId    String?
   classId      String?
@@ -96,10 +105,12 @@ model LearningMaterial {
   pages   MaterialPage[]
   classLinks MaterialClass[]
   poolSubmissions PoolSubmission[]
+  video   VideoSource?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([sourceType])
   @@index([teacherId])
   @@index([classId])
   @@index([topicId])
@@ -185,6 +196,9 @@ model Class {
   messages       Message[]
   consentExportRequests ConsentExportRequest[]
   syllabus       ClassSyllabus?
+  videoAnnotations VideoAnnotation[]
+  videoClips       VideoClip[]
+  videoSuggestions VideoSuggestion[]
 }
 
 // ─── Class syllabus ───────────────────────────────────────────────────────────
@@ -2768,4 +2782,246 @@ model ResearchAnnotationTag {
 
   @@id([annotationId, tagId])
   @@index([tagId])
+}
+
+// ─── YouTube learning materials ───────────────────────────────────────────────
+// See docs/features/youtube-implementation-plan.md. A YouTube lesson is a
+// LearningMaterial (sourceType "YOUTUBE") with one VideoSource. Every piece of
+// evidence is pinned to an immutable VideoRevision; a clip is a validated time
+// range inside one revision. Times are integer milliseconds relative to the
+// published YouTube edit, start inclusive, end exclusive.
+//
+// The authoritative text lives here. Derived search state is rebuildable and
+// kept elsewhere: a sibling FTS5 file beside the main database (see
+// src/lib/video/fts.ts) and vectors on the local model host (never on EC2).
+
+// processingPermission: "LINK_ONLY" | "TRANSCRIPT" | "AUDIOVISUAL"
+// availability: "UNKNOWN" | "AVAILABLE" | "EMBED_BLOCKED" | "REMOVED"
+// dataOrigin: "TEACHER" (added through the UI) | "PILOT_DEMO" (seeded replay of
+//             the December pilot; never production evidence)
+model VideoSource {
+  id                   String    @id @default(cuid())
+  materialId           String    @unique
+  youtubeId            String
+  channelTitle         String?
+  attribution          String?
+  license              String?
+  durationMs           Int
+  processingPermission String    @default("LINK_ONLY")
+  availability         String    @default("UNKNOWN")
+  availabilityCheckedAt DateTime?
+  publishedRevisionId  String?   @unique
+  publishedAt          DateTime?
+  dataOrigin           String    @default("TEACHER")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  material          LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  publishedRevision VideoRevision?   @relation("PublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
+  revisions         VideoRevision[]  @relation("SourceRevisions")
+
+  @@index([youtubeId])
+}
+
+// coverage: "MANUAL" | "TRANSCRIPT" | "AUDIOVISUAL"
+// status:   "DRAFT" | "PROCESSING" | "REVIEW" | "PUBLISHED" | "SUPERSEDED" | "FAILED"
+model VideoRevision {
+  id              String    @id @default(cuid())
+  sourceId        String
+  number          Int
+  youtubeId       String
+  durationMs      Int
+  language        String    @default("en")
+  coverage        String    @default("MANUAL")
+  status          String    @default("DRAFT")
+  fingerprint     String?
+  pipelineVersion String?
+  // JSON: { asr, describer, embedder, prompts, ... } — provenance only.
+  provenance      String    @default("{}")
+  indexVersion    Int       @default(0)
+  editVersion     Int       @default(0)
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  source        VideoSource      @relation("SourceRevisions", fields: [sourceId], references: [id], onDelete: Cascade)
+  publishedFor  VideoSource?     @relation("PublishedRevision")
+  cues          VideoCue[]
+  segments      VideoSegment[]
+  annotations   VideoAnnotation[]
+  clips         VideoClip[]
+  suggestions   VideoSuggestion[]
+  importJob     VideoImport?
+
+  @@unique([sourceId, number])
+  @@index([status])
+}
+
+// One timed evidence record (the pilot used ten-second records). Original
+// machine output is never overwritten: teacher corrections are annotations.
+// transcriptOrigin: "CAPTIONS" | "AUTO_CAPTIONS" | "ASR" | "TEACHER" | "NONE"
+model VideoCue {
+  id               String  @id @default(cuid())
+  revisionId       String
+  ordinal          Int
+  startMs          Int
+  endMs            Int
+  transcript       String  @default("")
+  transcriptOrigin String  @default("NONE")
+  // JSON number[] of sampled frame times in seconds.
+  frameSeconds     String  @default("[]")
+  // Literal visual observations (what was on screen), kept apart from prose.
+  visualNotes      String  @default("")
+  // JSON string[] of quoted on-screen text pulled out of the observations.
+  onScreenText     String  @default("[]")
+  // Model explanation combining speech and frames. Untrusted until approved.
+  description      String  @default("")
+  // JSON string[] of concept labels.
+  concepts         String  @default("[]")
+  uncertainty      String?
+
+  revision VideoRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([revisionId, ordinal])
+  @@index([revisionId, startMs])
+}
+
+// A searchable window (pilot: 20 s every 10 s). `body` is the approved text
+// indexed by FTS and embedded by the local model host. vectorKey names the
+// window on the model host; vectors themselves never live in this database.
+model VideoSegment {
+  id         String  @id @default(cuid())
+  revisionId String
+  ordinal    Int
+  startMs    Int
+  endMs      Int
+  body       String
+  vectorKey  String?
+
+  revision VideoRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([revisionId, ordinal])
+  @@index([revisionId, startMs])
+}
+
+// kind:       "NOTE" | "CORRECTION" | "SYNONYM" | "EXCLUDE"
+// field:      for CORRECTION — "transcript" | "visual" | "description"
+// visibility: "STAFF" (teachers/admins only) | "STUDENT" (shown once approved)
+// classId null = shared by every class the material is granted to; set =
+// applies inside that class only (search, notes, exclusions).
+model VideoAnnotation {
+  id           String   @id @default(cuid())
+  revisionId   String
+  cueId        String?
+  classId      String?
+  authorUserId String
+  kind         String
+  field        String?
+  body         String   @default("")
+  startMs      Int
+  endMs        Int
+  visibility   String   @default("STAFF")
+  status       String   @default("APPROVED")
+  editVersion  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  revision VideoRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  class    Class?        @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([revisionId, startMs])
+  @@index([classId])
+}
+
+// A validated time range inside one revision. classId null = visible in every
+// granting class; set = that class only.
+// status: "DRAFT" | "APPROVED"   origin: "MANUAL" | "SEARCH"
+model VideoClip {
+  id           String   @id @default(cuid())
+  materialId   String
+  revisionId   String
+  classId      String?
+  title        String
+  explanation  String   @default("")
+  startMs      Int
+  endMs        Int
+  // JSON string[] of VideoCue ids supporting the clip.
+  evidence     String   @default("[]")
+  concept      String?
+  status       String   @default("DRAFT")
+  origin       String   @default("MANUAL")
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  revision    VideoRevision     @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  class       Class?            @relation(fields: [classId], references: [id], onDelete: Cascade)
+  suggestions VideoSuggestion[]
+
+  @@index([materialId])
+  @@index([revisionId])
+  @@index([classId])
+}
+
+// A per-class decision about a moment for one context (concept/topic/goal).
+// decision: "PINNED" | "DISMISSED"
+model VideoSuggestion {
+  id           String   @id @default(cuid())
+  classId      String
+  contextKey   String
+  context      String
+  revisionId   String
+  clipId       String?
+  startMs      Int
+  endMs        Int
+  rank         Int      @default(0)
+  reason       String   @default("")
+  decision     String
+  decidedById  String
+  rankingVersion String @default("hybrid-rrf10+qwen4-v1")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  class    Class         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  revision VideoRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  clip     VideoClip?    @relation(fields: [clipId], references: [id], onDelete: SetNull)
+
+  @@unique([classId, contextKey, revisionId, startMs])
+  @@index([classId, contextKey])
+}
+
+// Durable state of one background import. The EC2 worker only dispatches; the
+// local processor leases work over authenticated HTTPS (/api/internal/video/jobs).
+// status: "QUEUED" | "LEASED" | "SUCCEEDED" | "FAILED" | "CANCELLED"
+// stage:  "VALIDATE" | "TRANSCRIBE" | "DESCRIBE" | "INDEX" | "REVIEW" | "DONE"
+model VideoImport {
+  id              String    @id @default(cuid())
+  revisionId      String    @unique
+  pipelineVersion String
+  // "PILOT_REPLAY" re-imports the pilot's saved evidence; "LOCAL_MEDIA"
+  // processes an authorized local export on the model host.
+  mode            String    @default("PILOT_REPLAY")
+  status          String    @default("QUEUED")
+  stage           String    @default("VALIDATE")
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(3)
+  leaseOwner      String?
+  leaseToken      String?
+  leaseExpiresAt  DateTime?
+  // JSON: { cues: number, segments: number, batches: { [n]: sha256 } }
+  checkpoint      String    @default("{}")
+  processedMs     Int       @default(0)
+  totalMs         Int
+  warnings        String    @default("[]")
+  errorMessage    String?
+  cancelRequested Boolean   @default(false)
+  requestedById   String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  finishedAt      DateTime?
+
+  revision VideoRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@index([status, leaseExpiresAt])
 }

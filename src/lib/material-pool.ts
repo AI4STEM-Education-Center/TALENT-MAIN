@@ -24,7 +24,8 @@ export async function deepCopyLearningMaterial(
     where: { id: sourceMaterialId },
     include: { topic: true, pages: { orderBy: { pageNumber: "asc" } } },
   });
-  if (!source) return null;
+  // Pool copies are document snapshots; YouTube materials are never copied.
+  if (!source || source.sourceType !== "FILE") return null;
 
   let topicId = target.topicId ?? null;
   if (target.topicId) {

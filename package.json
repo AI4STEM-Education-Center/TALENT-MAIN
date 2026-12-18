@@ -11,6 +11,7 @@
     "seed:prebuilt": "tsx prisma/seed-prebuilt.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
     "seed:consent": "tsx prisma/seed-consent.ts",
+    "seed:video-demo": "tsx prisma/seed-video-demo.ts",
     "setup": "npm run db:push && npm run seed && npm run seed:demo && npm run seed:consent",
     "dev": "next dev",
     "build": "next build",

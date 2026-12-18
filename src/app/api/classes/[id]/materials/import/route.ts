@@ -55,6 +55,8 @@ export async function POST(
       id: { in: uniqueIds },
       teacherId: teacher.id,
       uploadStatus: "READY",
+      // YouTube materials are linked through their own class routes.
+      sourceType: "FILE",
     },
     select: { id: true },
   });
