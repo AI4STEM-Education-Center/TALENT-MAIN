@@ -36,6 +36,11 @@ import {
   type StudentFeatureKey,
   type StudentSort,
 } from "@/lib/student-timeline";
+import {
+  MAX_SELECTED_TAGS,
+  type ResearchTagFilterOption,
+} from "@/lib/research-annotations";
+import { ResearchTagFilterBar } from "@/components/admin/annotations/ResearchTagFilterBar";
 
 const FEATURE_ICONS: Record<StudentFeatureKey, React.ReactNode> = {
   quiz_completed: <CheckCircle2 className="size-3.5" />,
@@ -352,10 +357,16 @@ export function StudentDirectoryFilters({
   params,
   classes,
   quizzes,
+  tags,
+  canEdit,
+  canManageTags,
 }: {
   params: StudentDirectoryParams;
   classes: StudentDirectoryClassOption[];
   quizzes: StudentDirectoryQuizOption[];
+  tags: ResearchTagFilterOption[];
+  canEdit: boolean;
+  canManageTags: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -400,11 +411,23 @@ export function StudentDirectoryFilters({
     });
   };
 
+  const toggleTag = (tagId: string) => {
+    const exists = optimistic.tagIds.includes(tagId);
+    if (exists) {
+      navigate({ tagIds: optimistic.tagIds.filter((id) => id !== tagId) });
+      return;
+    }
+    if (optimistic.tagIds.length >= MAX_SELECTED_TAGS) return;
+    navigate({ tagIds: [...optimistic.tagIds, tagId] });
+  };
+
   const hasActiveFilters = Boolean(
     optimistic.q ||
     optimistic.classId ||
     optimistic.quizIds.length > 0 ||
     optimistic.features.length > 0 ||
+    optimistic.tagIds.length > 0 ||
+    optimistic.hasDescription ||
     optimistic.consent !== "all" ||
     optimistic.excludePromptExempt ||
     optimistic.sort !== "lastActive",
@@ -442,7 +465,7 @@ export function StudentDirectoryFilters({
                   setQ(next);
                   if (!next.trim() && optimistic.q) navigate({ q: "" });
                 }}
-                placeholder="Name, email, or username…"
+                placeholder="Name, email, username, tag, or description…"
                 className={cn("pl-8", q && "pr-8")}
               />
               {q && (
@@ -548,6 +571,21 @@ export function StudentDirectoryFilters({
         onMatchModeChange={(mode) => navigate({ featureMatch: mode })}
       />
 
+      <ResearchTagFilterBar
+        tags={tags}
+        selectedTagIds={optimistic.tagIds}
+        tagMatch={optimistic.tagMatch}
+        hasDescription={optimistic.hasDescription}
+        onToggleTag={toggleTag}
+        onMatchModeChange={(mode) => navigate({ tagMatch: mode })}
+        onHasDescriptionChange={(checked) =>
+          navigate({ hasDescription: checked })
+        }
+        canEdit={canEdit}
+        canManageTags={canManageTags}
+        className="border-t pt-3"
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -578,6 +616,9 @@ export function StudentDirectoryFilters({
                     quizMatch: "any",
                     features: [],
                     featureMatch: "all",
+                    tagIds: [],
+                    tagMatch: "any",
+                    hasDescription: false,
                     consent: "all",
                     excludePromptExempt: false,
                     sort: "lastActive",

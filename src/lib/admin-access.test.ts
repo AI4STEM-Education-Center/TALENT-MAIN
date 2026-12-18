@@ -13,6 +13,7 @@ import { logSystemEvent } from "@/lib/system-log";
 import {
   logDataExport,
   requireAdminApi,
+  requireResearchAnnotationApi,
   requireResearchEmailApi,
   requireAdminDataPage,
   requireAdminDataReader,
@@ -127,5 +128,18 @@ describe("requireResearchEmailApi", () => {
   ])("%s -> %i", async (role, expected) => {
     as(role as string | null);
     expect(await status(requireResearchEmailApi())).toBe(expected);
+  });
+});
+
+describe("requireResearchAnnotationApi", () => {
+  it.each([
+    [null, 401],
+    ["STUDENT", 403],
+    ["TEACHER", 403],
+    ["RESEARCHER", 200],
+    ["ADMIN", 200],
+  ])("%s -> %i", async (role, expected) => {
+    as(role as string | null);
+    expect(await status(requireResearchAnnotationApi())).toBe(expected);
   });
 });

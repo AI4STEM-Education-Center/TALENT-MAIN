@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { isResearcherAdminPath } from "./researcher-access";
+import {
+  isResearcherAdminPath,
+  isResearcherAnnotationPath,
+  RESEARCHER_ANNOTATION_NOTICE,
+  RESEARCHER_VIEW_ONLY_NOTICE,
+  researcherNotice,
+} from "./researcher-access";
 
 describe("isResearcherAdminPath", () => {
   it.each([
@@ -8,6 +14,7 @@ describe("isResearcherAdminPath", () => {
     "/admin/users",
     "/admin/students",
     "/admin/students/stu1",
+    "/admin/usage",
     "/admin/classes/c1/quizzes/q1/stats",
     "/admin/quizzes/q1",
     "/admin/materials/m1",
@@ -45,4 +52,24 @@ describe("isResearcherAdminPath", () => {
   ])("refuses %s", (path) => {
     expect(isResearcherAdminPath(path)).toBe(false);
   });
+});
+
+describe("researcherNotice", () => {
+  it.each([
+    "/admin/usage",
+    "/admin/usage/",
+    "/admin/students",
+    "/admin/students/s1",
+  ])("returns annotation notice for %s", (path) => {
+    expect(isResearcherAnnotationPath(path)).toBe(true);
+    expect(researcherNotice(path)).toBe(RESEARCHER_ANNOTATION_NOTICE);
+  });
+
+  it.each(["/admin", "/admin/users", "/admin/students-other", "/admin/usage2"])(
+    "returns view-only notice for %s",
+    (path) => {
+      expect(isResearcherAnnotationPath(path)).toBe(false);
+      expect(researcherNotice(path)).toBe(RESEARCHER_VIEW_ONLY_NOTICE);
+    },
+  );
 });

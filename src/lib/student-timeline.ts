@@ -3,6 +3,13 @@
 // every parser, correlation rule, and visual grouper is directly unit-tested.
 
 import type { ReplayArea } from "./session-recording";
+import {
+  MAX_SELECTED_TAGS,
+  parseTagIdList,
+  sanitizeSearchQuery,
+  type ResearchAnnotationSummary,
+  type ResearchTagFilterOption,
+} from "./research-annotations";
 
 // ─── Feature & category taxonomy ─────────────────────────────────────────────
 
@@ -210,6 +217,9 @@ export type StudentDirectoryParams = {
   quizMatch: MatchMode;
   features: StudentFeatureKey[];
   featureMatch: MatchMode;
+  tagIds: string[];
+  tagMatch: MatchMode;
+  hasDescription: boolean;
   consent: ConsentFilter;
   excludePromptExempt: boolean;
   sort: StudentSort;
@@ -228,13 +238,14 @@ export function parseStudentDirectoryParams(
 
   const qRes = readSingleParam(raw, "q", strict);
   if (!qRes.ok) return qRes;
-  if (strict && qRes.value.length > MAX_QUERY_LENGTH) {
+  const cleanQ = sanitizeSearchQuery(qRes.value);
+  if (strict && cleanQ.length > MAX_QUERY_LENGTH) {
     return {
       ok: false,
       error: `Search query must be at most ${MAX_QUERY_LENGTH} characters.`,
     };
   }
-  const q = qRes.value.slice(0, MAX_QUERY_LENGTH);
+  const q = cleanQ.slice(0, MAX_QUERY_LENGTH);
 
   const classRes = readSingleParam(raw, "classId", strict);
   if (!classRes.ok) return classRes;
@@ -286,6 +297,37 @@ export function parseStudentDirectoryParams(
       featureMatch = featureMatchRes.value as MatchMode;
     } else if (strict) {
       return { ok: false, error: "featureMatch must be 'any' or 'all'." };
+    }
+  }
+
+  const tagIdsRes = parseTagIdList(readAllParamValues(raw, "tagId"), {
+    strict,
+    maxItems: MAX_SELECTED_TAGS,
+  });
+  if (!tagIdsRes.ok) return tagIdsRes;
+  const tagIds = tagIdsRes.value;
+
+  const tagMatchRes = readSingleParam(raw, "tagMatch", strict);
+  if (!tagMatchRes.ok) return tagMatchRes;
+  let tagMatch: MatchMode = "any";
+  if (tagMatchRes.value) {
+    if ((MATCH_MODES as readonly string[]).includes(tagMatchRes.value)) {
+      tagMatch = tagMatchRes.value as MatchMode;
+    } else if (strict) {
+      return { ok: false, error: "tagMatch must be 'any' or 'all'." };
+    }
+  }
+
+  const hasDescRes = readSingleParam(raw, "hasDescription", strict);
+  if (!hasDescRes.ok) return hasDescRes;
+  let hasDescription = false;
+  if (hasDescRes.value) {
+    if (hasDescRes.value === "1" || hasDescRes.value === "true") {
+      hasDescription = true;
+    } else if (hasDescRes.value === "0" || hasDescRes.value === "false") {
+      hasDescription = false;
+    } else if (strict) {
+      return { ok: false, error: "Invalid hasDescription flag." };
     }
   }
 
@@ -364,6 +406,9 @@ export function parseStudentDirectoryParams(
       quizMatch,
       features,
       featureMatch,
+      tagIds,
+      tagMatch,
+      hasDescription,
       consent,
       excludePromptExempt,
       sort,
@@ -390,6 +435,15 @@ export function buildStudentDirectorySearchParams(
     if (params.featureMatch && params.featureMatch !== "all") {
       sp.set("featureMatch", params.featureMatch);
     }
+  }
+  if (params.tagIds && params.tagIds.length > 0) {
+    sp.set("tagId", params.tagIds.join(","));
+    if (params.tagMatch && params.tagMatch !== "any") {
+      sp.set("tagMatch", params.tagMatch);
+    }
+  }
+  if (params.hasDescription) {
+    sp.set("hasDescription", "1");
   }
   if (params.consent && params.consent !== "all") {
     sp.set("consent", params.consent);
@@ -547,13 +601,14 @@ export function parseStudentTimelineParams(
 
   const qRes = readSingleParam(raw, "q", strict);
   if (!qRes.ok) return qRes;
-  if (strict && qRes.value.length > MAX_QUERY_LENGTH) {
+  const cleanQ = sanitizeSearchQuery(qRes.value);
+  if (strict && cleanQ.length > MAX_QUERY_LENGTH) {
     return {
       ok: false,
       error: `Search query must be at most ${MAX_QUERY_LENGTH} characters.`,
     };
   }
-  const q = qRes.value.slice(0, MAX_QUERY_LENGTH);
+  const q = cleanQ.slice(0, MAX_QUERY_LENGTH);
 
   const orderRes = readSingleParam(raw, "order", strict);
   if (!orderRes.ok) return orderRes;
@@ -637,6 +692,7 @@ export type StudentDirectoryItem = {
   participatedQuizCount: number;
   featureCounts: StudentFeatureCounts;
   lastActiveAt: string | null;
+  annotation: ResearchAnnotationSummary;
 };
 
 export type StudentDirectoryQuizOption = {
@@ -663,6 +719,7 @@ export type StudentDirectoryResponse = {
   filters: {
     classes: StudentDirectoryClassOption[];
     quizzes: StudentDirectoryQuizOption[];
+    tags: ResearchTagFilterOption[];
   };
 };
 
@@ -782,6 +839,7 @@ export type StudentTimelineProfile = {
     feedbackCount: number;
     surveyCount: number;
   };
+  annotation: ResearchAnnotationSummary;
 };
 
 export type StudentTimelineQuizOption = {
@@ -1170,6 +1228,7 @@ export function describeStudentDirectoryFilters(
   lookups: {
     classNames: ReadonlyMap<string, string>;
     quizNames: ReadonlyMap<string, string>;
+    tagNames?: ReadonlyMap<string, string>;
   },
 ): string {
   const clauses: string[] = [];
@@ -1194,6 +1253,16 @@ export function describeStudentDirectoryFilters(
           ? "all of "
           : "any of ";
     clauses.push(`used ${qualifier}${names.join(", ")}`);
+  }
+  if (params.tagIds.length > 0) {
+    const names = params.tagIds.map(
+      (id) => `"${lookups.tagNames?.get(id) ?? "Unknown tag"}"`,
+    );
+    const joiner = params.tagMatch === "all" ? " and " : " or ";
+    clauses.push(`tagged ${names.join(joiner)}`);
+  }
+  if (params.hasDescription) {
+    clauses.push("have a research description");
   }
   if (params.consent !== "all") {
     const label =

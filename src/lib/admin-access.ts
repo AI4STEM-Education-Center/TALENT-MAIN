@@ -10,13 +10,14 @@ import { logSystemEvent } from "@/lib/system-log";
  *
  * Two tiers:
  * - ADMIN-only ("config / actions"): settings, secrets, invite codes, backups,
- *   SMTP settings and state-changing requests (except research emails). Use requireAdminApi /
- *   requireAdminPage.
+ *   SMTP settings and state-changing requests (except research emails and
+ *   research annotations). Use requireAdminApi / requireAdminPage.
  * - Admin-data readers (ADMIN + RESEARCHER): read-only research data such as
  *   users, classes, content, surveys, consent records and logs. Use
  *   requireAdminDataReader / requireAdminDataPage — and only from GET
  *   handlers. A route whose GET is open to researchers must still gate its
- *   POST/PUT/PATCH/DELETE with requireAdminApi.
+ *   POST/PUT/PATCH/DELETE with requireAdminApi (or requireResearchEmailApi /
+ *   requireResearchAnnotationApi for those dedicated researcher workflows).
  *
  * API helpers resolve to the session, or to a ready-made response the handler
  * returns as-is: 401 when nobody is signed in, 403 for a signed-in user of
@@ -53,6 +54,13 @@ export function requireAdminApi(): Promise<AuthedSession | NextResponse> {
 
 /** ADMIN or RESEARCHER, specifically for composing and sending research emails. */
 export function requireResearchEmailApi(): Promise<
+  AuthedSession | NextResponse
+> {
+  return gateApi(canViewAdminData);
+}
+
+/** ADMIN or RESEARCHER, specifically for creating research tags and annotating students or usage records. */
+export function requireResearchAnnotationApi(): Promise<
   AuthedSession | NextResponse
 > {
   return gateApi(canViewAdminData);

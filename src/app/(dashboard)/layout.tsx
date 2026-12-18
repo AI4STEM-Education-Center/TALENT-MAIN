@@ -13,7 +13,7 @@ import { SessionProvider } from "next-auth/react";
 import { Menu, BookOpen, PanelLeft, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isRole, type Role } from "@/lib/roles";
-import { RESEARCHER_VIEW_ONLY_NOTICE } from "@/lib/researcher-access";
+import { researcherNotice } from "@/lib/researcher-access";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PAUSED_PAGE_PATH } from "@/lib/platform-paused";
 
@@ -128,7 +128,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
                     className="mx-4 mt-4 md:mx-8 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"
                   >
                     <Eye className="size-4 shrink-0" />
-                    {RESEARCHER_VIEW_ONLY_NOTICE}
+                    {researcherNotice(pathname ?? "")}
                   </div>
                 )}
               {children}

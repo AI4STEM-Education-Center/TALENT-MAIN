@@ -16,6 +16,8 @@ import { formatDurationMs } from "@/lib/simulation-stats";
 import { formatOffset } from "@/lib/session-recording";
 import type { StudentKnowledgeProfile } from "@/lib/knowledge-tracing";
 import type { StudentTimelineProfile } from "@/lib/student-timeline";
+import type { ResearchTagSummary } from "@/lib/research-annotations";
+import { AnnotationCell } from "@/components/admin/annotations/AnnotationCell";
 
 function KpiTile({
   label,
@@ -262,9 +264,13 @@ function StudentQuizProgressDetails({
 export function StudentTimelineHeader({
   profile,
   ktProfile,
+  availableTags,
+  canEdit,
 }: {
   profile: StudentTimelineProfile;
   ktProfile: StudentKnowledgeProfile | null;
+  availableTags: ResearchTagSummary[];
+  canEdit: boolean;
 }) {
   const { kpis, consent } = profile;
 
@@ -310,6 +316,19 @@ export function StudentTimelineHeader({
       )}
 
       <StudentIdentitySection profile={profile} />
+
+      <AnnotationCell
+        variant="header"
+        skipRouterRefresh
+        targetType="STUDENT"
+        targetId={profile.studentId}
+        targetLabel={profile.name}
+        annotation={profile.annotation}
+        tagHrefPrefix="/admin/students?tagId="
+        availableTags={availableTags}
+        canEdit={canEdit}
+      />
+
       <StudentKpiStrip kpis={kpis} />
 
       <details className="rounded-lg border bg-card">

@@ -24,6 +24,11 @@ import {
   type StudentDirectoryParams,
   type StudentFeatureKey,
 } from "@/lib/student-timeline";
+import {
+  MAX_SELECTED_TAGS,
+  type ResearchTagSummary,
+} from "@/lib/research-annotations";
+import { AnnotationCell } from "@/components/admin/annotations/AnnotationCell";
 
 const FEATURE_PILLS: Array<{
   key: StudentFeatureKey;
@@ -117,6 +122,35 @@ function addQuizHref(params: StudentDirectoryParams, quizId: string): string {
   return qs ? `/admin/students?${qs}` : "/admin/students";
 }
 
+function addTagHref(
+  params: StudentDirectoryParams,
+  tagId: string,
+): string | undefined {
+  const alreadySelected = params.tagIds.includes(tagId);
+  if (!alreadySelected && params.tagIds.length >= MAX_SELECTED_TAGS) {
+    return undefined;
+  }
+  const nextIds = alreadySelected ? params.tagIds : [...params.tagIds, tagId];
+  const qs = buildStudentDirectorySearchParams({
+    ...params,
+    tagIds: nextIds,
+    page: 1,
+  }).toString();
+  return qs ? `/admin/students?${qs}` : "/admin/students";
+}
+
+function buildRowTagLinks(
+  params: StudentDirectoryParams,
+  tags: readonly { id: string }[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const tag of tags) {
+    const link = addTagHref(params, tag.id);
+    if (link) out[tag.id] = link;
+  }
+  return out;
+}
+
 function pageHref(params: StudentDirectoryParams, page: number): string {
   const qs = buildStudentDirectorySearchParams({ ...params, page }).toString();
   return qs ? `/admin/students?${qs}` : "/admin/students";
@@ -151,10 +185,15 @@ function FeatureBadges({ item }: { item: StudentDirectoryItem }) {
 function DesktopStudentRow({
   item,
   params,
+  availableTags,
+  canEdit,
 }: {
   item: StudentDirectoryItem;
   params: StudentDirectoryParams;
+  availableTags: ResearchTagSummary[];
+  canEdit: boolean;
 }) {
+  const tagLinks = buildRowTagLinks(params, item.annotation.tags);
   return (
     <tr className="border-b last:border-0 align-top hover:bg-muted/20">
       <td className="sticky left-0 z-10 bg-card p-3 min-w-52">
@@ -249,6 +288,18 @@ function DesktopStudentRow({
         <FeatureBadges item={item} />
       </td>
 
+      <td className="p-3 min-w-44 max-w-64">
+        <AnnotationCell
+          targetType="STUDENT"
+          targetId={item.studentId}
+          targetLabel={item.name}
+          annotation={item.annotation}
+          tagLinks={tagLinks}
+          availableTags={availableTags}
+          canEdit={canEdit}
+        />
+      </td>
+
       <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">
         {item.lastActiveAt ? <LocalTime value={item.lastActiveAt} /> : "—"}
       </td>
@@ -264,7 +315,18 @@ function DesktopStudentRow({
   );
 }
 
-function MobileStudentCard({ item }: { item: StudentDirectoryItem }) {
+function MobileStudentCard({
+  item,
+  params,
+  availableTags,
+  canEdit,
+}: {
+  item: StudentDirectoryItem;
+  params: StudentDirectoryParams;
+  availableTags: ResearchTagSummary[];
+  canEdit: boolean;
+}) {
+  const tagLinks = buildRowTagLinks(params, item.annotation.tags);
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
@@ -307,6 +369,17 @@ function MobileStudentCard({ item }: { item: StudentDirectoryItem }) {
           </div>
         )}
         <FeatureBadges item={item} />
+        <div className="border-t pt-2">
+          <AnnotationCell
+            targetType="STUDENT"
+            targetId={item.studentId}
+            targetLabel={item.name}
+            annotation={item.annotation}
+            tagLinks={tagLinks}
+            availableTags={availableTags}
+            canEdit={canEdit}
+          />
+        </div>
         <p className="text-xs text-muted-foreground">
           Last active:{" "}
           {item.lastActiveAt ? <LocalTime value={item.lastActiveAt} /> : "—"}
@@ -316,31 +389,43 @@ function MobileStudentCard({ item }: { item: StudentDirectoryItem }) {
   );
 }
 
+function hasActiveStudentDirectoryFilters(
+  params: StudentDirectoryParams,
+): boolean {
+  return Boolean(
+    params.q ||
+    params.classId ||
+    params.quizIds.length > 0 ||
+    params.features.length > 0 ||
+    params.tagIds.length > 0 ||
+    params.hasDescription ||
+    params.consent !== "all" ||
+    params.excludePromptExempt,
+  );
+}
+
 export function StudentDirectoryTable({
   items,
   total,
   page,
   pageSize,
   params,
+  availableTags,
+  canEdit,
 }: {
   items: StudentDirectoryItem[];
   total: number;
   page: number;
   pageSize: number;
   params: StudentDirectoryParams;
+  availableTags: ResearchTagSummary[];
+  canEdit: boolean;
 }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(total, page * pageSize);
 
-  const hasActiveFilters = Boolean(
-    params.q ||
-    params.classId ||
-    params.quizIds.length > 0 ||
-    params.features.length > 0 ||
-    params.consent !== "all" ||
-    params.excludePromptExempt,
-  );
+  const hasActiveFilters = hasActiveStudentDirectoryFilters(params);
 
   if (items.length === 0) {
     if (total > 0) {
@@ -368,8 +453,8 @@ export function StudentDirectoryTable({
           {hasActiveFilters && (
             <>
               <p className="text-xs text-muted-foreground">
-                Try switching quiz or feature match modes from &ldquo;All&rdquo;
-                to &ldquo;Any&rdquo;, or clear some filters.
+                Try switching quiz, feature, or tag match modes from
+                &ldquo;All&rdquo; to &ldquo;Any&rdquo;, or clear some filters.
               </p>
               <Button variant="outline" size="sm" asChild className="mt-2">
                 <Link href="/admin/students">Reset filters</Link>
@@ -399,6 +484,9 @@ export function StudentDirectoryTable({
                 <th className="p-3 font-medium">Classes</th>
                 <th className="p-3 font-medium">Participated quizzes</th>
                 <th className="p-3 font-medium">Used features</th>
+                <th className="p-3 font-medium min-w-44 max-w-64">
+                  Tags &amp; description
+                </th>
                 <th className="p-3 font-medium whitespace-nowrap">
                   Last active
                 </th>
@@ -411,6 +499,8 @@ export function StudentDirectoryTable({
                   key={item.studentId}
                   item={item}
                   params={params}
+                  availableTags={availableTags}
+                  canEdit={canEdit}
                 />
               ))}
             </tbody>
@@ -420,7 +510,13 @@ export function StudentDirectoryTable({
 
       <div className="space-y-3 md:hidden">
         {items.map((item) => (
-          <MobileStudentCard key={item.studentId} item={item} />
+          <MobileStudentCard
+            key={item.studentId}
+            item={item}
+            params={params}
+            availableTags={availableTags}
+            canEdit={canEdit}
+          />
         ))}
       </div>
 
